@@ -9,6 +9,8 @@ import os
 import re
 import secrets
 import sqlite3
+import ssl
+import subprocess
 import sys
 import tempfile
 import threading
@@ -18,11 +20,12 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from internal import media
-from internal.catalog import restore
+from internal import media, vidu, wan_runner, wan_result
+from internal.catalog import restore, digest
 from internal.rehearsal import run_rehearsal
 from internal.service import Service, VERSION, default_root, identifier
 from internal.snapshot import restore_studio
+from gpu.wan_lora_workflow import make_graph
 
 WEB = Path(__file__).resolve().parent / "web"
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; "
@@ -39,6 +42,8 @@ class LocalServer(ThreadingHTTPServer):
         self.csrf = secrets.token_hex(32)
         self.claim = secrets.token_urlsafe(32)
         self.gate = threading.Lock()
+        self.wan_assets = {}
+        self.vidu_setup = False
         super().__init__(("127.0.0.1", port), Handler)
         self.host = "127.0.0.1:" + str(self.server_port)
         self.cookie_name = f"ozaki_{self.server_port}"
@@ -100,12 +105,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(b"Open Studio using the address in its console.", code=403)
         if self.path == "/":
             page = (WEB / "index.html").read_text(encoding="utf-8")
+            page = page.replace("OZ_VIDU_SETUP","on" if s.vidu_setup else "off")
             return self.send(page.replace("OZ_SESSION_TOKEN",s.csrf).encode(), "text/html; charset=utf-8")
         if self.path in ("/app.js","/pilot.js","/ui.css"):
             mime = "text/javascript" if self.path.endswith(".js") else "text/css"
             return self.send((WEB / self.path[1:]).read_bytes(),mime+"; charset=utf-8")
         if self.path == "/api/status":
-            return self.json(s.app.status())
+            state = s.app.status()
+            state['wan_guard'] = wan_runner.guard_status(s.app.root)
+            return self.json(state)
         if self.path == "/api/pilot":
             return self.send((WEB / "afterimage.json").read_bytes(), "application/json; charset=utf-8")
         if self.path == "/api/report":
@@ -115,6 +123,29 @@ class Handler(BaseHTTPRequestHandler):
                                           "local_only","cost","free_mb","port","compute")}
             result["jobs"] = [{k:j[k] for k in ("created","mime","status")} for j in state["jobs"]]
             return self.json(result,Content_Disposition='attachment; filename="ozaki-check.json"')
+        if self.path.startswith("/api/wan-file/"):
+            key = self.path.removeprefix("/api/wan-file/")
+            if not re.fullmatch(r"[a-f0-9]{24}", key):
+                return self.send(code=404)
+            with s.gate:
+                checksum = s.wan_assets.get(key)
+            folder = s.app.root / "wan-results"
+            file = folder / ("wan_neutral_" + key + ".mp4")
+            if (not checksum or folder.is_symlink() or file.is_symlink() or not file.is_file()
+                    or file.stat().st_size > wan_result._MAX_BYTES or digest(file) != checksum):
+                return self.send(code=404)
+            data = file.read_bytes()
+            if self.headers.get("Range"):
+                match = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers["Range"])
+                if not match:
+                    return self.send(code=416)
+                a = int(match[1])
+                b = min(len(data)-1, int(match[2])) if match[2] else len(data)-1
+                if a > b:
+                    return self.send(code=416)
+                return self.send(data[a:b+1], "video/mp4", 206, Accept_Ranges="bytes",
+                                 Content_Range=f"bytes {a}-{b}/{len(data)}")
+            return self.send(data, "video/mp4", Accept_Ranges="bytes")
         if self.path.startswith("/api/file/"):
             asset = s.app.file(self.path.split("/api/file/",1)[1])
             if asset:
@@ -155,12 +186,51 @@ class Handler(BaseHTTPRequestHandler):
             spec = {"project":{"name"},"test":{"project","request_id"},
                     "pause":{"paused"},"cancel":{"id"},"backup":set(),"snapshot":set(),
                     "edit":{"plan","revision","choice"}, "rehearsal":set(),
-                    "probe":{"port"},"shutdown":set()}
+                    "probe":{"port"},"shutdown":set(),"vidu":set(),
+                    "wan-graph":{"image","high_model","low_model","high_lora","low_lora","text_encoder","vae","mode"},
+                    "wan-run":{"graph","port","confirm","wait_seconds"},
+                    "wan-clear":{"confirm"},
+                    "wan-result":{"job","port"}}
+            if self.server.vidu_setup:
+                spec["vidu-link"] = {"key"}
             action = self.path.removeprefix("/api/")
             if action not in spec or self.path != "/api/"+action:
                 return self.send(code=404)
             if not isinstance(body,dict) or set(body) != spec[action]:
                 raise ValueError("Некорректные параметры.")
+            if action == "wan-graph":
+                graph = make_graph(**body)
+                return self.json(dict(ok=True, graph=graph,
+                    message="Граф подготовлен локально. Задание не отправлено, загрузка модели не проверена."))
+            if action == "wan-run":
+                result = wan_runner.run(body['graph'], body['port'], confirm=body['confirm'],
+                                        wait_seconds=body['wait_seconds'], guard_dir=app.root)
+                return self.json(dict(ok=result['state'] == 'completed', **result))
+            if action == "wan-clear":
+                return self.json(wan_runner.clear_guard(app.root, confirm=body['confirm']))
+            if action == "wan-result":
+                folder = app.root / "wan-results"
+                if folder.is_symlink():
+                    raise ValueError("Каталог результатов недоступен.")
+                folder.mkdir(exist_ok=True)
+                output = wan_result.retrieve(body['job'], folder, body['port'])
+                file = Path(output['path'])
+                match = re.fullmatch(r"wan_neutral_([a-f0-9]{24})\.mp4", file.name)
+                if not match or file.parent != folder:
+                    raise RuntimeError("Некорректное расположение результата.")
+                key = match.group(1)
+                with self.server.gate:
+                    self.server.wan_assets[key] = output['sha256']
+                return self.json(dict(ok=True, file="/api/wan-file/" + key,
+                                      bytes=output['bytes'], sha256=output['sha256'],
+                                      message=output['detail']))
+            if action in ("vidu", "vidu-link"):
+                if action == "vidu-link" and not isinstance(body["key"],str):
+                    return self.send(code=400)
+                outcome = vidu.probe(**body)
+                if action == "vidu-link" and outcome["ok"]:
+                    self.server.vidu_setup = False
+                return self.json(outcome, 200 if outcome["ok"] else 400)
             if action == "project":
                 result["id"] = app.create(body["name"])
                 msg = "Проект создан."
@@ -193,7 +263,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json(dict(ok=True,message=msg,**result))
         except (ValueError,TypeError,RecursionError) as exc:
             self.json(dict(ok=False,message=str(exc) if type(exc)==ValueError else "Неверный запрос."),400)
-        except (OSError,sqlite3.Error,RuntimeError):
+        except (OSError,sqlite3.Error,RuntimeError,subprocess.SubprocessError):
             self.json(dict(ok=False,message="Ошибка записи. Проверьте доступ к каталогу и свободное место."),500)
 
 
@@ -212,6 +282,10 @@ def single_instance(folder):
 
 
 def self_test():
+    # Exercise the bundled trust store without making an external request.
+    tls = ssl.create_default_context()
+    if not tls.check_hostname or tls.verify_mode != ssl.CERT_REQUIRED:
+        raise RuntimeError("TLS verification unavailable")
     with tempfile.TemporaryDirectory() as td:
         with single_instance(Path(td)):
             for fn in ("index.html","app.js","ui.css"):
@@ -248,6 +322,8 @@ def main():
     parser.add_argument("--data",type=Path,default=default_root())
     parser.add_argument("--port",type=int,default=0)
     parser.add_argument("--no-browser",action="store_true")
+    parser.add_argument("--chrome",action="store_true",help="Open the dashboard in the installed Google Chrome")
+    parser.add_argument("--setup-vidu",action="store_true",help="Allow one local Vidu credential enrollment")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--self-test",action="store_true")
     group.add_argument("--check-video",type=Path)
@@ -268,10 +344,19 @@ def main():
     if not 0<=args.port<=65535:
         parser.error("Invalid port")
     with single_instance(args.data), LocalServer(args.port) as httpd:
+        httpd.vidu_setup = args.setup_vidu
         httpd.app = Service(args.data)
         try:
             print("Private local session. Open once in your browser:", httpd.url, flush=True)
-            if not args.no_browser:
+            if args.chrome and not args.no_browser:
+                chrome = next((p for key in ('ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA')
+                               if os.environ.get(key) and
+                               (p:=Path(os.environ[key])/'Google/Chrome/Application/chrome.exe').is_file()), None)
+                if not chrome:
+                    raise RuntimeError('Google Chrome не найден.')
+                subprocess.Popen([str(chrome),'--new-window',httpd.url],
+                                 stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            elif not args.no_browser:
                 webbrowser.open(httpd.url)
             httpd.serve_forever(poll_interval=.25)
         except KeyboardInterrupt:

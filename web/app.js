@@ -22,7 +22,16 @@
   const tabs = Array.from(document.querySelectorAll('[data-panel]'));
   let state = null, connected = false, busy = false, stopped = false, current = 'active', pending = null;
   let pollTimer,toastTimer,sequence=0,reading=false,dirtyPort=false,selection='',projectsKey='',rowsKey='',latest=null;
-  let names = new Map();
+  let names = new Map(), wanGraph = null;
+  const wanGuardKey='ozaki-wan-queue-unresolved';
+  let wanGuard=true, wanStorage=true;
+  try{wanGuard=localStorage.getItem(wanGuardKey)==='1'}catch{wanStorage=false}
+  function persistWanGuard(value){
+    try{localStorage.setItem(wanGuardKey,value?'1':'0');wanGuard=value;return true}
+    catch{wanGuard=true;wanStorage=false;return false}
+  }
+  // Keep older per-origin browser guards, and require the durable server journal too.
+  const hasWanGuard=()=>wanGuard||state?.wan_guard?.blocked!==false;
   const retries = new Map();
   const projectName = id => names.get(String(id)) || 'Проект '+String(id || 'без названия');
   const tones = ['good','bad','quiet','ready','caution'];
@@ -90,6 +99,16 @@
     $('pause').disabled=lock||!db;
     $('port').disabled=$('probe').disabled=lock||!local;
     $('rehearse').disabled=lock||!local;
+    for(const input of $('wanForm').querySelectorAll('input,select'))input.disabled=lock||!local;
+    $('wanPrepare').disabled=lock||!local;
+    $('wanDownload').disabled=lock||!local||!wanGraph;
+    $('wanJob').disabled=lock||!local;
+    $('wanGetResult').disabled=lock||!local;
+    const readyWan=state?.compute?.online===true&&state?.compute?.gpu===true&&!dirtyPort;
+    $('wanRun').disabled=lock||!local||!wanGraph||!readyWan||hasWanGuard()||!wanStorage;
+    $('wanQueueChecked').hidden=!hasWanGuard()||!wanStorage;
+    $('wanQueueChecked').disabled=lock||!local;
+    $('viduLink').disabled=$('viduCheck').disabled=lock;
     ozakiPilot.lock(lock||!db);
     $('stop').disabled=$('confirmAction').disabled=lock;
     $('refresh').disabled=reading||busy||stopped;
@@ -171,25 +190,32 @@
   }
   function display(prefer){
     connected=true;show('offline',false);
+    if(state?.wan_guard?.blocked===true){
+      const g=state.wan_guard,port=Number.isInteger(g.port)?' Порт '+g.port+'.':'',job=/^[0-9a-f-]{36}$/.test(g.job||'')?' ID '+g.job+'.':'';
+      put('wanRunStatus','Есть незавершённая или неопределённая задача.'+port+job+' Проверьте очередь и историю ComfyUI.');
+    }
     show('brief',!!state.brief);put('briefTitle',state.brief?.title);put('briefText',state.brief?.text);
     ozakiPilot.sync(state.edit,state.brief?.source_sha256);
     tone($('connection'),'good');put('stateText','На связи');put('updated',clock.format(new Date()));
-    put('summary',state.local_only===true?'Локальный режим · Состояние обновляется автоматически':'Локальный режим не подтверждён');
+    put('summary',state.local_only===true?'Локальная очередь · Vidu только по запросу':'Локальный режим не подтверждён');
     service('svcDb',state.db?'Подключён':'Недоступен',state.db?'good':'bad');
     service('svcCpu',state.worker?'На связи':'Недоступен',state.worker?'good':'bad');
     service('svcFf',state.ffmpeg?'Доступен':'Не найден',state.ffmpeg?'good':'caution');
-    service('svcCost',state.local_only===true?'Отключены':'Не подтверждено',state.local_only===true?'good':'caution');
+    service('svcCost','Не отслеживаются','caution');
     put('system',[state.platform,state.version?'Версия '+state.version:'',Number.isFinite(state.free_mb)?'Свободно '+mb(state.free_mb):''].filter(Boolean).join(' · '));
     put('testInfo',state.ffmpeg?'Проверка записи MP4 на синтетических данных.':'Проверка записи GIF на синтетических данных. FFmpeg не требуется.');
     displayProjects(prefer);gpuInfo();displayRows();controls();
   }
   function lost(message){
+    $('viduKey').value='';show('viduResult',false);
+    put('viduFlag','Нет связи');tone($('viduFlag'),'quiet');
     show('brief',false);put('briefTitle','');put('briefText','');
     connected=false;
     tone($('connection'),stopped?'quiet':'bad');put('stateText',stopped?'Остановлена':'Нет связи');put('updated','');
     put('summary',stopped?'Сервер завершает работу. Окно можно закрыть.':'Ожидаем восстановления связи с сервером');
     show('offline',!stopped);put('offlineText',message);
-    for(const id of ['svcDb','svcCpu','svcFf','svcGpu','svcCost'])service(id,'Нет данных');
+    for(const id of ['svcDb','svcCpu','svcFf','svcGpu'])service(id,'Нет данных');
+    service('svcCost','Не отслеживаются','caution');
     put('gpuFlag','Нет данных');tone($('gpuFlag'),'quiet');show('metrics',false);
     put('gpuDetail','Статус локального узла недоступен.');put('queueState','Состояние неизвестно');tone($('queueState'),'quiet');
     put('queueCount','—');put('projectCount','—');put('system','Сведения о системе недоступны');
@@ -198,9 +224,9 @@
     displayRows();controls();
   }
   class ApiError extends Error {}
-  async function request(path,body){
+  async function request(path,body,settings={}){
     const signal=new AbortController();
-    const timer=setTimeout(()=>signal.abort(),body?60000:12000);
+    const timer=setTimeout(()=>signal.abort(),settings.timeoutMs||(body?60000:12000));
     const options={credentials:'same-origin',cache:'no-store',signal:signal.signal,headers:{'X-Ozaki':token},redirect:'error'};
     if(body){
       options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify(body);
@@ -212,7 +238,7 @@
         if(response.status===403||response.status===401)throw new ApiError('Сеанс завершён. Обновите страницу студии.');
         throw new Error('Invalid reply');
       }
-      if(!response.ok||body&&result.ok!==true)throw new ApiError(result?.message||'Сервер отклонил запрос.');
+      if(!response.ok||body&&result.ok!==true&&!settings.allowOutcome)throw new ApiError(result?.message||'Сервер отклонил запрос.');
       return result
     }finally{clearTimeout(timer)}
   }
@@ -250,11 +276,20 @@
       if(path==='project')prefer=body.name;
       if(path==='probe')dirtyPort=false;
       if(path==='rehearsal')showChecks(answer.rehearsal);
+      if(path==='vidu'||path==='vidu-link'){
+        show('viduSetup',false);
+        put('viduFlag','Подключено');tone($('viduFlag'),'good');
+        put('viduResult',answer.message+' · '+clock.format(new Date()));show('viduResult',true)
+      }
       if(opts.tab)current=opts.tab;
       notify(answer.message||'Готово',answer.rehearsal?.ok===false)
     }catch(e){
       if(path==='test' && e instanceof ApiError)retries.delete(body.project);
       const error=e instanceof ApiError?e.message:path==='test'?'Ответ не получен. Повторите запрос с тем же номером кнопкой ниже.':'Результат запроса неизвестен. Перед повтором проверьте журнал.';
+      if(path==='vidu'||path==='vidu-link'){
+        put('viduFlag','Нет данных');tone($('viduFlag'),'caution');
+        put('viduResult',error);show('viduResult',true)
+      }
       if(opts.dialog?.open&&opts.error){put(opts.error,error);show(opts.error,true)}else notify(error,true)
     }finally{
       busy=false;if(opts.spin)$(opts.spin).classList.remove('spin');
@@ -293,6 +328,13 @@
   $('backup').onclick=()=>post('backup',{},{tab:'backups'});
   $('snapshot').onclick=()=>post('snapshot',{},{tab:'backups'});
   $('rehearse').onclick=()=>{show('outcome',false);post('rehearsal',{})};
+  show('viduSetup',$('vidu').dataset.setup==='on');
+  $('viduLink').onclick=()=>{
+    const key=$('viduKey').value.trim();$('viduKey').value='';
+    if(!key)return notify('Введите ключ Vidu.',true);
+    post('vidu-link',{key},{spin:'viduLink'})
+  };
+  $('viduCheck').onclick=()=>post('vidu',{},{spin:'viduCheck'});
   function showChecks(report){
     const ok=report.checks.filter(c=>c.ok).length;
     put('checkScore','Пройдено '+ok+' из '+report.checks.length+' · $0');
@@ -324,11 +366,127 @@
     if(!retries.has(id))retries.set(id,crypto.randomUUID());
     post('test',{project:id,request_id:retries.get(id)},{tab:'active'})
   };
-  $('port').oninput=()=>{dirtyPort=true};
+  $('port').oninput=()=>{
+    dirtyPort=true;
+    $('wanJob').value='';
+    put('wanRunStatus','Порт изменён. Предыдущий статус относится к другому узлу. Проверьте подключение к новому узлу.');
+    put('wanResultStatus','ID предыдущей задачи очищен. Ранее полученное видео остаётся доступным в этой сессии.');
+    controls()
+  };
   $('probeForm').onsubmit=e=>{
     e.preventDefault();const port=Number($('port').value);
     if(!Number.isInteger(port)||port<1||port>65535){notify('Порт должен быть целым числом от 1 до 65535.',true);return}
     post('probe',{port},{spin:'probe'})
+  };
+  $('wanForm').oninput=()=>{
+    wanGraph=null;$('wanDownload').disabled=true;
+    put('wanStatus','Поля изменены. Подготовьте новый граф. Статус предыдущих задач и загрузка моделей не проверены.')
+  };
+  $('wanForm').onsubmit=async e=>{
+    e.preventDefault();
+    if(!connected||busy||stopped||state?.local_only!==true)return;
+    const data=Object.fromEntries(new FormData($('wanForm')).entries());
+    if(!['standard','lightning'].includes(data.mode)){
+      wanGraph=null;$('wanDownload').disabled=true;put('wanStatus','Выберите режим шагов.');return
+    }
+    const names=['image','high_model','low_model','high_lora','low_lora','text_encoder','vae'];
+    for(const key of names){
+      const value=data[key]?.trim()||'';
+      const extension=key==='image'?/\.(png|jpe?g|webp)$/i:/\.safetensors$/i;
+      if(!/^[A-Za-z0-9_ .-]{1,180}$/.test(value)||value.startsWith('.')||!extension.test(value)){
+        wanGraph=null;$('wanDownload').disabled=true;
+        put('wanStatus','Проверьте имена и расширения файлов. Указывайте только имена без папок.');
+        $('wanForm').elements.namedItem(key)?.focus();return
+      }
+      data[key]=value
+    }
+    if(data.mode==='standard'&&[data.high_lora,data.low_lora].some(name=>name.toLowerCase().includes('lightx2v_4steps'))){
+      wanGraph=null;$('wanDownload').disabled=true;
+      put('wanStatus','Для LoRA LightX2V 4 steps выберите режим LightX2V.');$('wanMode').focus();return
+    }
+    ++sequence;reading=false;busy=true;clearTimeout(pollTimer);wanGraph=null;controls();
+    put('wanStatus','Подготовка графа на этом компьютере…');
+    try{
+      const result=await request('wan-graph',data);
+      if(!result.graph||typeof result.graph!=='object'||Array.isArray(result.graph))throw Error('Invalid graph');
+      wanGraph=result.graph;
+      put('wanStatus','Граф подготовлен и доступен для скачивания. Модели и LoRA не загружены, задача не отправлена.')
+    }catch(err){
+      put('wanStatus',err instanceof ApiError?err.message:'Не удалось подготовить граф. Проверьте локальный сервер.')
+    }finally{busy=false;if(!stopped)await refresh();controls()}
+  };
+  $('wanDownload').onclick=()=>{
+    if(!wanGraph)return;
+    const url=URL.createObjectURL(new Blob([JSON.stringify(wanGraph,null,2)],{type:'application/json'}));
+    const a=node('a');a.href=url;a.download='Ozaki_Wan_neutral_API.json';document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000)
+  };
+  async function getWanResult(job,port){
+    if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(job)){
+      put('wanResultStatus','Укажите ID завершённой задачи ComfyUI.');return
+    }
+    put('wanResultStatus','Получаем и проверяем MP4. Загрузка LoRA проверяется отдельно.');
+    try{
+      const result=await request('wan-result',{job,port},{timeoutMs:180000});
+      if(!/^\/api\/wan-file\/[a-f0-9]{24}$/.test(result.file)||!/^[a-f0-9]{64}$/i.test(result.sha256))throw Error('Invalid result');
+      $('wanVideo').src=result.file;show('wanVideo',true);
+      $('wanSaveVideo').href=result.file;show('wanSaveVideo',true);
+      put('wanResultHash','SHA-256: '+result.sha256);show('wanResultHash',true);
+      put('wanResultStatus','MP4 получен и декодирован. Применение LoRA проверьте по журналу.')
+    }catch(err){
+      put('wanResultStatus',err instanceof ApiError?err.message:'Не удалось получить или проверить видео. Проверьте ID, соединение и журнал ComfyUI.')
+    }
+  }
+  $('wanGetResult').onclick=async()=>{
+    const port=Number($('port').value),job=$('wanJob').value.trim();
+    if(!connected||busy||stopped||state?.local_only!==true||!Number.isInteger(port)||port<1||port>65535)return;
+    ++sequence;reading=false;busy=true;clearTimeout(pollTimer);controls();
+    try{await getWanResult(job,port)}finally{busy=false;if(!stopped)await refresh();controls()}
+  };
+  if(!wanStorage)put('wanRunStatus','Не удалось сохранить состояние очереди в браузере. Запуск заблокирован.');
+  else if(wanGuard)put('wanRunStatus','Статус предыдущего запуска неизвестен. Проверьте очередь и историю ComfyUI до повторной отправки.');
+  else put('wanRunStatus','Для запуска подготовьте граф и проверьте GPU на выбранном порту.');
+  $('wanQueueChecked').onclick=()=>{
+    if(!hasWanGuard()||busy||!connected)return;
+    ask('Вы проверили очередь ComfyUI?',
+      'Подтвердите, что проверили очередь и историю указанного узла и предыдущий запуск больше не выполняется. Студия не проверяет это подтверждение самостоятельно.',
+      'Очередь проверена',async()=>{
+        try{
+          await request('wan-clear',{confirm:true});
+          if(!persistWanGuard(false))throw Error('local guard');
+          $('confirmDialog').close();put('wanRunStatus','Проверка очереди подтверждена оператором.');
+          await refresh();controls()
+        }catch{put('confirmError','Не удалось сохранить подтверждение. Запуск заблокирован.');show('confirmError',true);controls()}
+      })
+  };
+  $('wanRun').onclick=()=>{
+    if($('wanRun').disabled)return;
+    const port=Number($('port').value);
+    if(!Number.isInteger(port)||port<1||port>65535||state?.port!==port||dirtyPort){
+      put('wanRunStatus','Проверьте соединение с ComfyUI на выбранном порту.');return
+    }
+    ask('Запустить нейтральную пробу?',
+      'Задача будет отправлена на ComfyUI через 127.0.0.1:'+port+'. Если это облачный GPU, работа может стоить денег. Подтвердите согласованный лимит расходов и готовность узла. Ожидание результата — до 10 минут.',
+      'Запустить пробу',async()=>{
+        if(!connected||busy||stopped||hasWanGuard()||!wanGraph||dirtyPort||state?.local_only!==true||state?.port!==port||state?.compute?.online!==true||state?.compute?.gpu!==true)return;
+        if(!persistWanGuard(true)){
+          put('confirmError','Не удалось сохранить состояние очереди. Запуск заблокирован.');show('confirmError',true);controls();return
+        }
+        $('confirmDialog').close();++sequence;reading=false;busy=true;clearTimeout(pollTimer);controls();
+        put('wanRunStatus','Проверяем узел и ожидаем завершения задачи до 10 минут. Не запускайте повторно.');
+        try{
+          const answer=await request('wan-run',{graph:wanGraph,port,confirm:true,wait_seconds:600},{timeoutMs:660000,allowOutcome:true});
+          const states=['completed','failed','preflight_error','no_gpu','busy','invalid_input','invalid_graph','confirmation_required','submitted_unknown','guard_blocked','guard_error'];
+          if(!answer||!states.includes(answer.state)||typeof answer.detail!=='string'||typeof answer.submitted!=='boolean')throw Error('Unknown outcome');
+          const job=typeof answer.job==='string'&&/^[0-9a-f-]{36}$/i.test(answer.job)?' · ID '+answer.job:'';
+          if(answer.state!=='submitted_unknown'&&!persistWanGuard(false))throw Error('Cannot save outcome');
+          put('wanRunStatus',answer.detail+job+(answer.state==='completed'?' Сверьте загрузку LoRA по журналам.':''));
+          if(answer.job){$('wanJob').value=answer.job}
+          if(answer.state==='completed'&&answer.job)await getWanResult(answer.job,port);
+        }catch{
+          put('wanRunStatus','Ответ о запуске не получен или неполон. Задача могла быть отправлена. Проверьте очередь и историю ComfyUI до повторного запуска.')
+        }finally{busy=false;if(!stopped)await refresh();controls()}
+      })
   };
   $('showLatest').onclick=()=>preview(latest);
   $('preview').onclose=()=>{const media=$('media').firstElementChild;if(media){media.onerror=null;media.pause?.();media.removeAttribute('src');media.remove()}};

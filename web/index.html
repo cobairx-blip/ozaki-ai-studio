@@ -62,7 +62,7 @@
   <div class="service" id="svcCpu"><div class="label"><svg><use href="#i-cpu"/></svg>Исполнитель CPU</div><strong><i class="dot"></i><span>Нет данных</span></strong></div>
   <div class="service" id="svcFf"><div class="label"><svg><use href="#i-ffmpeg"/></svg>FFmpeg</div><strong><i class="dot"></i><span>Нет данных</span></strong></div>
   <div class="service" id="svcGpu"><div class="label"><svg><use href="#i-gpu"/></svg>Узел ComfyUI</div><strong><i class="dot"></i><span>Нет данных</span></strong></div>
-  <div class="service" id="svcCost"><div class="label"><svg><use href="#i-lock"/></svg>Внешние расходы</div><strong><i class="dot"></i><span>Нет данных</span></strong></div>
+  <div class="service caution" id="svcCost"><div class="label"><svg><use href="#i-lock"/></svg>Расходы облака</div><strong><i class="dot"></i><span>Не отслеживаются</span></strong></div>
  </div>
  <div class="dashboard">
   <section class="panel launch">
@@ -161,6 +161,60 @@
     <div class="address"><span>127.0.0.1</span><span aria-hidden="true">:</span><input id="port" type="number" min="1" max="65535" step="1" required aria-label="Порт ComfyUI" placeholder="8188" disabled></div>
     <button type="submit" id="probe" disabled><svg><use href="#i-refresh"/></svg>Проверить</button>
    </form>
+   <section id="wanSetup" aria-labelledby="wanTitle">
+    <div class="between"><h3 id="wanTitle">Нейтральная проба Wan 2.2 и LoRA</h3><span class="chip quiet">Подготовка</span></div>
+    <p>Укажите имена файлов в настроенных папках ComfyUI. Для ветвей high-noise и low-noise нужны совместимые отдельные модели и адаптеры.</p>
+    <form id="wanForm">
+     <label for="wanMode">Режим шагов</label>
+     <select id="wanMode" name="mode">
+      <option value="standard">Обычный · 20 шагов</option>
+      <option value="lightning">LightX2V · 4 шага</option>
+     </select>
+     <p>Режим LightX2V рассчитан на совместимые ускоренные LoRA для обеих ветвей. Обычный режим предназначен для совместимых адаптеров без ускорения. Выбор режима не проверяет совместимость весов.</p>
+     <label for="wanImage">Первый кадр · PNG, JPG или WebP</label>
+     <input id="wanImage" name="image" type="text" maxlength="180" placeholder="ocean.png" autocomplete="off" required>
+     <label for="wanHigh">Модель high-noise · safetensors</label>
+     <input id="wanHigh" name="high_model" type="text" maxlength="180" placeholder="wan_high.safetensors" autocomplete="off" required>
+     <label for="wanLow">Модель low-noise · safetensors</label>
+     <input id="wanLow" name="low_model" type="text" maxlength="180" placeholder="wan_low.safetensors" autocomplete="off" required>
+     <label for="wanLoraHigh">LoRA high-noise · safetensors</label>
+     <input id="wanLoraHigh" name="high_lora" type="text" maxlength="180" placeholder="lora_high.safetensors" autocomplete="off" required>
+     <label for="wanLoraLow">LoRA low-noise · safetensors</label>
+     <input id="wanLoraLow" name="low_lora" type="text" maxlength="180" placeholder="lora_low.safetensors" autocomplete="off" required>
+     <label for="wanEncoder">Текстовый энкодер · safetensors</label>
+     <input id="wanEncoder" name="text_encoder" type="text" maxlength="180" placeholder="text_encoder.safetensors" autocomplete="off" required>
+     <label for="wanVae">VAE · safetensors</label>
+     <input id="wanVae" name="vae" type="text" maxlength="180" placeholder="vae.safetensors" autocomplete="off" required>
+     <p>Только имена файлов без папок. Латинские буквы, цифры, пробелы, точка, дефис и подчёркивание.</p>
+     <button id="wanPrepare" type="submit" class="full" disabled>Подготовить граф</button>
+    </form>
+    <p id="wanStatus" role="status">Граф ещё не подготовлен. Модели и LoRA не загружены, задача не отправлена.</p>
+    <button id="wanDownload" type="button" class="full" disabled>Скачать граф JSON</button>
+    <p>Запуск отправит подготовленную пробу на указанный узел ComfyUI. Если узел облачный, работа GPU может оплачиваться. Проверьте тариф и лимит расходов до запуска.</p>
+    <button id="wanRun" type="button" class="full" disabled>Запустить на ComfyUI</button>
+    <p id="wanRunStatus" role="status">Ожидается подготовка графа.</p>
+    <button id="wanQueueChecked" type="button" class="full" hidden>Я проверил очередь ComfyUI</button>
+    <label for="wanJob">ID завершённой задачи ComfyUI</label>
+    <input id="wanJob" type="text" maxlength="36" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000">
+    <button id="wanGetResult" type="button" class="full" disabled>Получить видео</button>
+    <p id="wanResultStatus" role="status">Видеофайл ещё не получен.</p>
+    <video id="wanVideo" controls playsinline preload="metadata" hidden></video>
+    <a id="wanSaveVideo" class="btn" download="Wan_neutral.mp4" hidden>Скачать MP4</a>
+    <p id="wanResultHash" hidden></p>
+    <p>Видео хранится в локальной папке wan-results. Ссылка действует до перезапуска студии. Проверка LoRA проводится по журналам отдельно.</p>
+   </section>
+   <section id="vidu" data-setup="OZ_VIDU_SETUP" aria-labelledby="viduTitle">
+    <div class="between"><h3 id="viduTitle">Vidu API</h3><span class="chip quiet" id="viduFlag">Только чтение</span></div>
+    <p>По кнопке студия запросит баланс на api.vidu.com. Отправка сцен и генерация отключены.</p>
+    <div hidden id="viduSetup">
+     <label for="viduKey">Ключ из кабинета Vidu</label>
+     <input id="viduKey" type="password" autocomplete="off" spellcheck="false" maxlength="200">
+     <p>После проверки ключ сохранится в Диспетчере учётных данных Windows для этого пользователя.</p>
+     <button type="button" class="primary full" id="viduLink" disabled>Проверить и сохранить</button>
+    </div>
+    <button type="button" class="full" id="viduCheck" disabled><svg><use href="#i-refresh"/></svg>Проверить баланс Vidu</button>
+    <p id="viduResult" role="status" hidden></p>
+   </section>
    <div id="dryRun">
     <h3>Имитация без GPU</h3>
     <p>Проверка профилей, сбоев и очистки на временных данных. Без связи с провайдером.</p>

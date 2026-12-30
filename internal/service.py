@@ -16,7 +16,7 @@ from internal import compute, media
 from internal.catalog import DB, digest
 from internal.snapshot import SCHEMA, snapshot, validate_catalog
 
-VERSION = "0.2.1"
+VERSION = "0.2.4"
 EDIT_ID = "afterimage-s02-v18-r1"
 
 
@@ -60,7 +60,7 @@ class Service:
                 d.exec("INSERT INTO projects VALUES(?,?,?)", identifier(), "Техническая проверка", now())
             d.exec("""UPDATE jobs SET status='interrupted',detail='Остановка до подтверждения результата'
                       WHERE status='running'""")
-            self.event("Запущен локальный исполнитель. Внешние расходы отключены.")
+            self.event("Запущен локальный исполнитель. Расходы удалённого узла не отслеживаются.")
         self.worker = threading.Thread(target=self.run, name="CPU", daemon=True)
         self.worker.start()
 

@@ -57,7 +57,7 @@ def dashboard(browser, exe, folder, width=1366):
             page.route("**/*", local_only)
             page.goto(url)
             expect(page.locator("#stateText")).to_have_text("На связи")
-            expect(page.locator("#svcCost strong")).to_contain_text("Отключены")
+            expect(page.locator("#svcCost strong")).to_contain_text("Не отслеживаются")
             expect(page.locator("#svcFf strong")).to_contain_text("Доступен")
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             yield page

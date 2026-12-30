@@ -19,11 +19,13 @@ if errorlevel 1 (
 python -m unittest discover -v || goto fail
 python studio.py --self-test || goto fail
 python -I -m PyInstaller --clean --noupx --onedir --console --name OzakiStudio --add-data "web:web" --exclude-module imageio_ffmpeg "studio.py" || goto fail
+python -I checks\bundle_tls.py "dist\OzakiStudio" || goto fail
 if not exist "dist\OzakiStudio\_internal\web\index.html" goto fail
 if not exist "dist\OzakiStudio\_internal\web\pilot.js" goto fail
 if not exist "dist\OzakiStudio\_internal\web\afterimage.json" goto fail
 mkdir "dist\OzakiStudio\docs" || goto fail
 copy /y "docs\windows.md" "dist\OzakiStudio\docs\windows.md" >nul || goto fail
+copy /y "docs\vidu.md" "dist\OzakiStudio\docs\vidu.md" >nul || goto fail
 copy /y "docs\afterimage.md" "dist\OzakiStudio\docs\afterimage.md" >nul || goto fail
 mkdir "dist\OzakiStudio\gpu" || goto fail
 copy /y "gpu\README.md" "dist\OzakiStudio\gpu\README.md" >nul || goto fail

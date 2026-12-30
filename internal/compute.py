@@ -159,7 +159,7 @@ def probe(port=8188):
     elif not names:
         state, detail = "no_models", "GPU обнаружен. Оба списка моделей пусты."
     else:
-        state, detail = "detected", "GPU и модели обнаружены. Генерация отключена."
+        state, detail = "detected", "GPU и имена моделей обнаружены. Загрузка весов не проверена."
     return dict(online=True, **hw, models=len(names), wan=wan, flux=flux, state=state, detail=detail)
 
 

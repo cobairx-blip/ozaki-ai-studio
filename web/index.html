@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="session" content="OZ_SESSION_TOKEN">
+<title>OZAKI EOS / Студия</title>
+<link rel="stylesheet" href="/ui.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<svg class="sprite" width="0" height="0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-logo" viewBox="0 0 32 32"><path d="M15.9 2.5 28 9.3v13.4l-12.1 6.8L4 22.7V9.3zM4 9.3h16l8 13.4M15.9 29.5 8.2 16l7.7-13.5M4 22.7 12 9.3M28 9.3 20 22.7H4m16 0L28 9.3M16 29.5l7.8-13.4L16 2.5"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path d="M3 7l9-5 9 5v10l-9 5-9-5zm0 0 9 5 9-5m-9 5v10"/></symbol>
+<symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3.5"/><path d="M4 5.5v13C4 23 20 23 20 18.5v-13M4 12c0 4.5 16 4.5 16 0"/></symbol>
+<symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2.5"/><path d="M9 9h6v6H9zm0-7v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+<symbol id="i-ffmpeg" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3zM4 8h2m-2 4h2m-2 4h2m12-8h2m-2 4h2m-2 4h2"/></symbol>
+<symbol id="i-gpu" viewBox="0 0 24 24"><path d="M3 7h17q1 0 1 1v8q0 1-1 1H3M2 4h1v16m4-3v2h8v-2"/><circle cx="9.5" cy="12" r="2.8"/><path d="M15 10h3m-3 4h3"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8.2 8.2 0 1 0-.7 7M20 4v6h-6"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+<symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="5" rx="1"/><path d="M5 8v11q0 2 2 2h10q2 0 2-2V8m-9 5h4"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zm9 0v6h5M9 12h6m-6 4h6"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M2 7q0-3 3-3h5l2.5 3H19q3 0 3 3v7q0 3-3 3H5q-3 0-3-3zm1 3h18"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6h.5M4 12h.5M4 18h.5M9 6h11M9 12h11M9 18h11"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 6v5h5m4-4v6l4 2"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z" fill="currentColor"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4v16m-8-8h16"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12Q12-2 22 12 12 26 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 9v4m0 4v.2"/></symbol>
+<symbol id="i-signal" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+</svg>
+<header>
+ <div class="shell mast">
+  <div class="identity"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><strong>OZAKI EOS</strong><span class="slash">/</span><span>Студия</span></div>
+  <div class="connection">
+   <span class="link-state" id="connection" role="status"><i class="dot"></i><span id="stateText">Подключение</span></span>
+   <span id="updated" class="micro"></span>
+   <button class="icon plain" type="button" id="refresh" title="Обновить состояние" aria-label="Обновить состояние"><svg><use href="#i-refresh"/></svg></button>
+  </div>
+ </div>
+</header>
+<main class="shell">
+ <div class="heading">
+  <div><h1>Инфраструктура</h1><p id="summary">Ждём данные от локального сервера</p></div>
+  <div class="row wrap">
+   <a class="btn" id="report" download="Ozaki_Studio_Report.json" aria-disabled="true"><svg><use href="#i-file"/></svg>Отчёт JSON</a>
+   <button id="backup" type="button" disabled><svg><use href="#i-archive"/></svg>Создать копию</button>
+  </div>
+ </div>
+ <div class="warning" id="offline" role="alert" hidden><svg><use href="#i-alert"/></svg><span id="offlineText"></span></div>
+ <div class="services panel" aria-label="Состояние служб">
+  <div class="service" id="svcDb"><div class="label"><svg><use href="#i-db"/></svg>Каталог SQLite</div><strong><i class="dot"></i><span>Нет данных</span></strong></div>
+  <div class="service" id="svcCpu"><div class="label"><svg><use href="#i-cpu"/></svg>Исполнитель CPU</div><strong><i class="dot"></i><span>Нет данных</span></strong></div>
+  <div class="service" id="svcFf"><div class="label"><svg><use href="#i-ffmpeg"/></svg>FFmpeg</div><strong><i class="dot"></i><span>Нет данных</span></strong></div>
+  <div class="service" id="svcGpu"><div class="label"><svg><use href="#i-gpu"/></svg>Узел ComfyUI</div><strong><i class="dot"></i><span>Нет данных</span></strong></div>
+  <div class="service" id="svcCost"><div class="label"><svg><use href="#i-lock"/></svg>Внешние расходы</div><strong><i class="dot"></i><span>Нет данных</span></strong></div>
+ </div>
+ <div class="dashboard">
+  <section class="panel launch">
+   <div class="between"><h2>Проекты <span class="num" id="projectCount">—</span></h2><button id="newProject" type="button" class="small" disabled><svg><use href="#i-plus"/></svg>Новый проект</button></div>
+   <select id="project" aria-label="Проект для диагностики" disabled><option>Загрузка…</option></select>
+   <div class="test-info"><svg><use href="#i-signal"/></svg><div><h3>Технический тест</h3><p id="testInfo">Проверка записи на синтетических данных.</p></div></div>
+   <button type="button" class="primary full" id="test" disabled><svg><use href="#i-play"/></svg><span id="testLabel">Запустить тест</span></button>
+   <p id="testMessage" class="small-note" hidden></p>
+  </section>
+  <section class="panel tasks">
+   <div class="between task-title"><div><h2>Диспетчер задач</h2><p class="queue-state" id="queueState">Состояние неизвестно</p></div>
+    <button type="button" id="pause" class="small" disabled><svg><use id="pauseIcon" href="#i-pause"/></svg><span id="pauseText">Пауза очереди</span></button>
+   </div>
+   <div class="tabs" role="group" aria-label="Разделы диспетчера">
+    <button data-panel="active" type="button" aria-pressed="true">Очередь <span class="num" id="queueCount">—</span></button>
+    <button data-panel="history" type="button" aria-pressed="false">История</button>
+    <button data-panel="events" type="button" aria-pressed="false">Журнал</button>
+    <button data-panel="backups" type="button" aria-pressed="false">Копии</button>
+    <button data-panel="review" type="button" aria-pressed="false">Проверка видео</button>
+   </div>
+   <div class="private" id="private" hidden>
+    <div class="between">
+     <h3>Проверка в браузере</h3>
+     <button type="button" class="small" id="openVideo"><svg><use href="#i-folder"/></svg>Открыть видео</button>
+     <input type="file" id="inputVideo" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" hidden>
+    </div>
+    <p>MP4, MOV или WebM. Файл остаётся на устройстве. Поддержка кодеков зависит от браузера.</p>
+    <p class="error" id="videoError" role="alert" hidden></p>
+    <div id="reviewContent" hidden>
+     <video id="userVideo" controls playsinline preload="metadata" disablepictureinpicture disableremoteplayback></video>
+     <div class="video-meta" id="videoMeta"></div>
+     <div class="review-bar">
+      <div class="row"><button class="small" type="button" id="previous" title="Назад на 1/24 секунды">−1/24 с</button><button class="small" type="button" id="following" title="Вперёд на 1/24 секунды">+1/24 с</button><span class="mono" id="position">00:00.000</span></div>
+      <button class="small plain" type="button" id="clearVideo">Закрыть видео</button>
+     </div>
+     <form id="noteForm">
+      <input type="text" id="note" maxlength="400" autocomplete="off" spellcheck="false" required placeholder="Заметка к текущему моменту" aria-label="Заметка к текущему моменту">
+      <button type="submit" class="small" id="addNote"><svg><use href="#i-plus"/></svg>Добавить</button>
+     </form>
+     <div id="reviewNotes"></div>
+     <div class="review-bar">
+      <p>В отчёт входят параметры видео, время и текст заметок. Имя и путь файла исключены. Не указывайте личные данные.</p>
+      <button type="button" class="small" id="reviewExport"><svg><use href="#i-download"/></svg>Скачать JSON</button>
+     </div>
+    </div>
+   </div>
+   <div class="rows" id="rows" aria-label="Задания и события"></div>
+   <div class="empty" id="empty">
+    <div class="empty-art" aria-hidden="true"><svg id="emptyIcon"><use href="#i-list"/></svg></div>
+    <h3 id="emptyTitle">Подключаемся к студии</h3><p id="emptyText">Здесь появятся задания из каталога.</p>
+   </div>
+   <div class="latest" id="latest" hidden>
+    <div class="latest-head"><div class="eyebrow">Последняя диагностика</div><span id="latestTime"></span></div>
+    <div class="latest-body">
+     <div class="media-icon"><svg><use href="#i-ffmpeg"/></svg></div>
+     <div class="result-name"><h3 id="latestProject"></h3><p id="latestType"></p></div>
+     <button id="showLatest" type="button" class="small"><svg><use href="#i-eye"/></svg>Просмотр</button>
+    </div>
+   </div>
+  </section>
+  <section class="panel compute">
+   <div class="between"><h2>Локальный GPU</h2><span class="chip" id="gpuFlag">Нет данных</span></div>
+   <p id="gpuDetail">Проверка соединения с ComfyUI на этом компьютере.</p>
+   <div class="metrics" id="metrics" hidden>
+    <div class="between"><span>Устройство</span><b id="device"></b></div>
+    <div class="between"><span>Видеопамять</span><b id="vram"></b></div>
+    <div class="between"><span>Модели</span><b id="models"></b></div>
+    <div class="between"><span>Wan / FLUX</span><b id="modelTypes"></b></div>
+   </div>
+   <form id="probeForm">
+    <div class="address"><span>127.0.0.1</span><span aria-hidden="true">:</span><input id="port" type="number" min="1" max="65535" step="1" required aria-label="Порт ComfyUI" placeholder="8188" disabled></div>
+    <button type="submit" id="probe" disabled><svg><use href="#i-refresh"/></svg>Проверить</button>
+   </form>
+  </section>
+ </div>
+</main>
+<footer class="shell">
+ <div class="row"><svg><use href="#i-monitor"/></svg><span id="system">Сведения о системе недоступны</span></div>
+ <button type="button" class="plain small" id="stop" disabled><svg><use href="#i-stop"/></svg>Остановить студию</button>
+</footer>
+<dialog id="projectDialog" aria-labelledby="projectTitle">
+ <form id="projectForm">
+  <div class="between"><h2 id="projectTitle">Новый проект</h2><button type="button" class="icon plain" data-close aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+  <label for="projectName">Название проекта</label>
+  <input type="text" required maxlength="64" id="projectName" autocomplete="off" placeholder="Название в локальном каталоге" autofocus>
+  <p class="error" id="projectError" role="alert" hidden></p>
+  <div class="actions"><button type="button" data-close>Отмена</button><button type="submit" class="primary" id="createProject">Создать проект</button></div>
+ </form>
+</dialog>
+<dialog id="confirmDialog" aria-labelledby="confirmTitle">
+ <div class="between"><h2 id="confirmTitle">Подтверждение</h2><button type="button" class="icon plain" data-close aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+ <p id="confirmText"></p>
+ <p class="error" id="confirmError" role="alert" hidden></p>
+ <div class="actions"><button type="button" data-close autofocus>Назад</button><button type="button" class="danger" id="confirmAction">Подтвердить</button></div>
+</dialog>
+<dialog id="preview" aria-labelledby="previewTitle">
+ <div class="between"><h2 id="previewTitle">Результат теста</h2><button type="button" class="icon plain" data-close aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+ <div id="media"></div>
+ <p id="fileInfo"></p>
+ <p id="fileError" class="error" role="alert" hidden>Не удалось показать результат. Скачайте файл и откройте его отдельно.</p>
+ <details id="hashBox"><summary>Контрольная сумма SHA-256</summary><code id="hash"></code></details>
+ <div class="actions"><a id="saveFile" class="btn primary" download><svg><use href="#i-download"/></svg>Скачать результат</a></div>
+</dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

@@ -62,3 +62,7 @@ dist/
 .DS_Store
 .idea/
 .vscode/
+wan-check/
+flux-check/
+*.ozaki
+*.db-journal

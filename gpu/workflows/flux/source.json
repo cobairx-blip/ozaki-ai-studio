@@ -1,0 +1,13 @@
+{
+  "file": "flux_schnell.json",
+  "repository": "Comfy-Org/workflow_templates",
+  "revision": "413543c5d469526da711a17f47ca27565c129525",
+  "sha256": "912fe178607a2c0e1ff12688703d22b34866949c9669ecc2739d19971e916b96",
+  "license": "MIT",
+  "license_sha256": "5dccd61c80c847cd6b22fa98124010163ab8646e573557a16a5cae31122f2056",
+  "expected_nodes": [
+    "CLIPTextEncode",
+    "CheckpointLoaderSimple",
+    "SaveImage"
+  ]
+}

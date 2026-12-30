@@ -25,7 +25,7 @@ if ($pkg.Count -ne 1 -or $pkg[0].digests.sha256 -ne $expected) {throw 'Unexpecte
 $url=[uri]$pkg[0].url
 if ($url.Scheme -ne 'https' -or $url.Host -ne 'files.pythonhosted.org') {throw 'Unexpected PyPI host'}
 Invoke-WebRequest -UseBasicParsing -Uri $url -MaximumRedirection 0 -OutFile $wheel -TimeoutSec 150
-if ((Get-FileHash -LiteralPath $wheel).Hash -ne $expected) {throw 'Checksum mismatch'}
+if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($wheel))) -ne $expected) {throw 'Checksum mismatch'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip=[IO.Compression.ZipFile]::OpenRead($wheel)
 try {

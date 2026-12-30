@@ -10,6 +10,10 @@ echo Ozaki AI Studio 0.1.0 / Windows x64 / CPU only
 echo Checking the signed-in user's local installation. No admin rights needed.
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -NoLogo -Command ^
  "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue';" ^
+ "function Get-LocalDigest([string]$path) {" ^
+ "$hash=[Security.Cryptography.SHA256]::Create(); $stream=[IO.File]::OpenRead($path);" ^
+ "try { return [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-','') }" ^
+ "finally { $stream.Dispose(); $hash.Dispose() } };" ^
  "if (-not [Environment]::Is64BitOperatingSystem) {throw 'Windows x64 is required'};" ^
  "$root=Join-Path $env:LOCALAPPDATA 'OzakiStudio'; $dst=Join-Path $root 'app-0.1.0';" ^
  "$tmp=Join-Path $root ([guid]::NewGuid().ToString('N'));" ^
@@ -21,7 +25,7 @@ echo Checking the signed-in user's local installation. No admin rights needed.
  "Write-Host '[1/3] Downloading the Windows package from GitHub and verifying SHA-256...';" ^
  "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;" ^
  "Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip -TimeoutSec 180;" ^
- "if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) {throw 'Incorrect SHA-256. Installation stopped.'};" ^
+ "if ((Get-LocalDigest $zip) -ne $sha) {throw 'Incorrect SHA-256. Installation stopped.'};" ^
  "Add-Type -AssemblyName System.IO.Compression.FileSystem;" ^
  "[IO.Compression.ZipFile]::ExtractToDirectory($zip,$tmp);" ^
  "Write-Host '[2/3] Checking application files...';" ^
@@ -30,7 +34,7 @@ echo Checking the signed-in user's local installation. No admin rights needed.
  "if (@(Get-ChildItem -LiteralPath $dst -File -Force -Recurse).Count -ne $files.Count) {throw 'Unexpected existing installation. No files replaced.'};" ^
  "foreach ($f in $files) {" ^
  "$p=$dst+$f.FullName.Substring($src.Length);" ^
- "if ((Get-FileHash -LiteralPath $p).Hash -ne (Get-FileHash -LiteralPath $f.FullName).Hash) {throw 'Existing files differ. No files replaced.'}" ^
+ "if ((Get-LocalDigest $p) -ne (Get-LocalDigest $f.FullName)) {throw 'Existing files differ. No files replaced.'}" ^
  "}" ^
  "} else { [IO.Directory]::Move($src,$dst) };" ^
  "$exe=Join-Path $dst 'OzakiStudio.exe';" ^

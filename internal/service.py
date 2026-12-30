@@ -1,6 +1,7 @@
 """Persistent local job queue. Only built-in synthetic jobs can be submitted."""
 from __future__ import annotations
 
+import json
 import os
 import platform
 import re
@@ -12,9 +13,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from internal import compute, media
-from internal.catalog import DB, digest, restore
+from internal.catalog import DB, digest
+from internal.snapshot import SCHEMA, snapshot, validate_catalog
 
-VERSION = "0.1.0"
+VERSION = "0.1.1+cpu"
 
 
 def now():
@@ -34,6 +36,7 @@ def identifier():
 class Service:
     def __init__(self, root):
         self.root = Path(root).resolve()
+        self.brief = self._brief()
         self.outputs = self.root / "outputs"
         self.backups = self.root / "backups"
         for folder in (self.outputs, self.backups):
@@ -42,20 +45,16 @@ class Service:
         self.binary = media.ffmpeg()
         self.stop = threading.Event()
         self.wake = threading.Event()
+        self._verified = {}
+        self._file_lock = threading.Lock()
         self.port = 8188
         self.compute = dict(online=False, gpu=False, vram_mb=0, models=0, device="",
                             wan=False, flux=False, state="idle",
                             detail="ComfyUI на этом компьютере или через туннель SSH. Проверка по запросу.")
         with self.db.transaction() as d:
-            d.exec("CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v INT)")
+            for statement in SCHEMA:
+                d.exec(statement)
             d.exec("INSERT OR IGNORE INTO settings VALUES('paused',0)")
-            d.exec("CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, name TEXT UNIQUE, created TEXT)")
-            d.exec("""CREATE TABLE IF NOT EXISTS jobs(
-                    id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(id),
-                    request_id TEXT UNIQUE, status TEXT NOT NULL, created TEXT, detail TEXT,
-                    mime TEXT DEFAULT '', sha256 TEXT DEFAULT '', cost INTEGER DEFAULT 0 CHECK(cost=0))""")
-            d.exec("CREATE TABLE IF NOT EXISTS events(created TEXT, text TEXT)")
-            d.exec("CREATE INDEX IF NOT EXISTS queue ON jobs(status)")
             if not d.query("SELECT id FROM projects LIMIT 1"):
                 d.exec("INSERT INTO projects VALUES(?,?,?)", identifier(), "Техническая проверка", now())
             d.exec("""UPDATE jobs SET status='interrupted',detail='Остановка до подтверждения результата'
@@ -63,6 +62,20 @@ class Service:
             self.event("Запущен локальный исполнитель. Внешние расходы отключены.")
         self.worker = threading.Thread(target=self.run, name="CPU", daemon=True)
         self.worker.start()
+
+    def _brief(self):
+        # Optional local reminder only. Never create a project, job or outbound request.
+        path = self.root / "brief.json"
+        try:
+            if not path.is_symlink() and path.stat().st_size <= 4096:
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
+                if isinstance(data, dict) and all(isinstance(data.get(k), str) and
+                        0 < len(data[k]) <= n and data[k].isprintable()
+                        for k, n in [("title", 80), ("text", 400)]):
+                    return {"title": data["title"], "text": data["text"]}
+        except (OSError, ValueError, RecursionError):
+            pass
+        return None
 
     def event(self, msg):
         self.db.exec("INSERT INTO events VALUES(?,?)", now(), msg)
@@ -74,13 +87,27 @@ class Service:
         jobs = self.db.query("""SELECT id,project,created,status,detail,mime,sha256 FROM jobs
           ORDER BY CASE WHEN status IN ('queued','running') THEN 0 ELSE 1 END,rowid DESC LIMIT 250""")
         for job in jobs:
-            job["file"] = "/api/file/" + job["id"] if job["status"] == "done" else ""
+            job["file"] = ""
+            if job["status"] == "done":
+                if self._available(job):
+                    job["file"] = "/api/file/" + job["id"]
+                else:
+                    job["detail"] = "Файл отсутствует или изменён. Для просмотра восстановите копию с видео."
         snapshots = []
-        for path in sorted(self.backups.glob("*.sqlite3"), reverse=True)[:40]:
-            stat = path.stat()
-            snapshots.append(dict(name=path.name, size=stat.st_size,
-                                  created=datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat()))
-        return dict(version=VERSION, platform=platform.system(), db=True,
+        paths = [*self.backups.glob("*.sqlite3"), *self.backups.glob("*.ozaki")]
+        for path in sorted(paths, key=lambda p: p.name, reverse=True)[:40]:
+            try:
+                bundle = path.suffix == ".ozaki"
+                if path.is_symlink() or bundle != path.is_dir():
+                    continue
+                stat = path.stat()
+                size = (sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+                        if bundle else stat.st_size)
+                snapshots.append(dict(name=path.name, size=size, bundle=bundle,
+                                      created=datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat()))
+            except OSError:
+                continue
+        return dict(version=VERSION, platform=platform.system(), db=True, brief=self.brief,
                     worker=self.worker.is_alive(), ffmpeg=bool(self.binary), paused=self.paused(),
                     local_only=True, cost=0, free_mb=shutil.disk_usage(self.root).free//1048576,
                     port=self.port, compute=self.compute, jobs=jobs, backups=snapshots,
@@ -142,18 +169,31 @@ class Service:
         with self.db.transaction() as d:
             if self.paused():
                 return None
-            rows = d.query("SELECT id FROM jobs WHERE status='queued' ORDER BY rowid LIMIT 1")
+            rows = d.query("SELECT rowid,id FROM jobs WHERE status='queued' ORDER BY rowid LIMIT 1")
             if not rows:
                 return None
             key = rows[0]["id"]
-            if not re.fullmatch("[0-9a-f]{24}", key):
-                raise ValueError("Повреждён идентификатор задания.")
+            if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{24}", key):
+                # Keep the failed request in history with a valid, non-runnable id.
+                d.exec("UPDATE jobs SET id=?,status='error',detail='Повреждён идентификатор' WHERE rowid=?",
+                       identifier(), rows[0]["rowid"])
+                self.event("Пропущена повреждённая запись очереди.")
+                return None
             d.exec("UPDATE jobs SET status='running',detail='Проверка' WHERE id=?", key)
             return key
 
     def run(self):
+        failures = 0
         while not self.stop.is_set():
-            key = self.claim()
+            try:
+                key = self.claim()
+                failures = 0
+            except sqlite3.OperationalError:
+                failures += 1
+                if failures >= 3:
+                    return  # show unavailable instead of advertising a stalled worker
+                self.stop.wait(0.25 * failures)
+                continue
             if not key:
                 self.wake.wait(1)
                 self.wake.clear()
@@ -168,6 +208,8 @@ class Service:
                 sha = digest(tmp)
                 with self.db.transaction() as d:
                     if cancelled():
+                        d.exec("UPDATE jobs SET status='interrupted',detail='Остановка до записи' "
+                               "WHERE id=? AND status='running'", key)
                         continue
                     tmp.replace(target)
                     mime = "video/mp4" if self.binary else "image/gif"
@@ -181,7 +223,30 @@ class Service:
                              state, msg, key)
                 self.event("Остановлено " + key[:6])
             finally:
-                tmp.unlink(missing_ok=True)
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    self.event("Временный файл занят. Результат задания не изменён.")
+
+    def _available(self, job):
+        key = job["id"]
+        if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{24}", key):
+            return False
+        path = self.outputs / (key + (".mp4" if job["mime"] == "video/mp4" else ".gif"))
+        try:
+            if path.is_symlink() or not path.is_file():
+                return False
+            # Avoid reading every file on each UI poll. Serving still rehashes the file.
+            with self._file_lock:
+                st = path.stat()
+                stamp = (st.st_mtime_ns, st.st_size, st.st_ino, job["sha256"])
+                if self._verified.get(key) != stamp:
+                    if digest(path) != job["sha256"]:
+                        return False
+                    self._verified[key] = stamp
+                return True
+        except OSError:
+            return False
 
     def file(self, key):
         if not re.fullmatch("[a-f0-9]{24}",key):
@@ -197,9 +262,16 @@ class Service:
     def backup(self):
         filename = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + identifier()[:8]+".sqlite3"
         snap = self.backups / filename
-        self.db.backup(snap)
+        self.db.backup(snap, prepare=validate_catalog)
         self.event("Создана копия каталога SQLite.")
         return snap
+
+    def snapshot(self):
+        filename = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + identifier()[:8] + ".ozaki"
+        target = self.backups / filename
+        snapshot(self.db, self.outputs, target)
+        self.event("Сохранена база со всеми готовыми тестовыми файлами.")
+        return target
 
     def probe(self, port):
         if type(port) is not int or not 1 <= port <= 65535:

@@ -1,5 +1,8 @@
 # Local state and media, never source files
 .env*
+brief.json
+*.private.*
+*.ozaki/
 *.sqlite*
 *.db*
 *.log

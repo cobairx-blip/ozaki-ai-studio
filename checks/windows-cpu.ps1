@@ -42,3 +42,11 @@ python checks/desktop.py --exe "$exe"
 if ($LASTEXITCODE -ne 0) {throw 'Desktop test failed'}
 python -m unittest test_studio.AppTest.test_ffmpeg -v
 if ($LASTEXITCODE -ne 0) {throw 'Video inspection failed'}
+
+# Verify the candidate too. The installer intentionally stays pinned to the public release.
+$candidate = Join-Path $PSScriptRoot '..\dist\OzakiStudio\OzakiStudio.exe'
+if (Test-Path -LiteralPath $candidate) {
+    $acceptance = Join-Path $env:RUNNER_TEMP 'candidate-cpu.json'
+    python checks/windows_acceptance.py $candidate $acceptance
+    if ($LASTEXITCODE -ne 0) {throw 'Candidate CPU checks failed'}
+}

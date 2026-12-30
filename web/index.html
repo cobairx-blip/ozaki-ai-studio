@@ -52,7 +52,7 @@
   <div><h1>Инфраструктура</h1><p id="summary">Ждём данные от локального сервера</p></div>
   <div class="row wrap">
    <a class="btn" id="report" download="Ozaki_Studio_Report.json" aria-disabled="true"><svg><use href="#i-file"/></svg>Отчёт JSON</a>
-   <button id="backup" type="button" disabled><svg><use href="#i-archive"/></svg>Создать копию</button>
+   <button id="backup" type="button" disabled><svg><use href="#i-archive"/></svg>Копия базы</button>
   </div>
  </div>
  <div class="warning" id="offline" role="alert" hidden><svg><use href="#i-alert"/></svg><span id="offlineText"></span></div>
@@ -65,6 +65,10 @@
  </div>
  <div class="dashboard">
   <section class="panel launch">
+   <details id="brief" hidden>
+    <summary><span id="briefTitle"></span><small>До приёмки · производство на паузе</small></summary>
+    <p id="briefText"></p>
+   </details>
    <div class="between"><h2>Проекты <span class="num" id="projectCount">—</span></h2><button id="newProject" type="button" class="small" disabled><svg><use href="#i-plus"/></svg>Новый проект</button></div>
    <select id="project" aria-label="Проект для диагностики" disabled><option>Загрузка…</option></select>
    <div class="test-info"><svg><use href="#i-signal"/></svg><div><h3>Технический тест</h3><p id="testInfo">Проверка записи на синтетических данных.</p></div></div>
@@ -107,6 +111,11 @@
       <button type="button" class="small" id="reviewExport"><svg><use href="#i-download"/></svg>Скачать JSON</button>
      </div>
     </div>
+   </div>
+   <div class="private" id="backupOptions" hidden>
+    <div class="between"><h3>Резервные копии</h3><button type="button" class="small" id="snapshot" disabled>Копия с видео</button></div>
+    <p>«Копия базы» сохраняет проекты, очередь и журнал. «Копия с видео» добавляет все готовые тестовые файлы и проверяет их по SHA-256.</p>
+    <p>Обе копии остаются на этом диске. Видео из раздела проверки и заметки в них не входят.</p>
    </div>
    <div class="rows" id="rows" aria-label="Задания и события"></div>
    <div class="empty" id="empty">

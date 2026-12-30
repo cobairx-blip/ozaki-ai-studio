@@ -12,7 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 def exercise(url, root, browser_path):
     with sync_playwright() as playwright:
         options = {"executable_path": browser_path} if browser_path else {"channel": "chrome"}
-        browser = playwright.chromium.launch(**options)
+        browser = playwright.chromium.launch(**options, args=["--disable-gpu"])
         page = browser.new_page(viewport={"width": 1366, "height": 850})
         page.set_default_timeout(12000)
         errors = []
@@ -30,9 +30,9 @@ def exercise(url, root, browser_path):
         page.locator("#media > *").wait_for()
         is_mp4 = page.locator("#media video").count() > 0
         if is_mp4:
-            page.wait_for_function("document.querySelector('#media video').readyState >= 1")
+            expect(page.locator("#media video")).to_have_js_property("videoWidth", 640)
         else:
-            page.wait_for_function("document.querySelector('#media img').naturalWidth === 32")
+            expect(page.locator("#media img")).to_have_js_property("naturalWidth", 32)
         with page.expect_download() as d:
             page.click("#saveFile")
         item = root / ("synthetic.mp4" if is_mp4 else "synthetic.gif")

@@ -67,6 +67,19 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.send("/api/file/../studio.sqlite3")[0],404)
         self.assertEqual(self.send("/studio.sqlite3")[0],404)
 
+    def test_brief_not_in_diagnostic_report_or_queue(self):
+        path = self.root / "brief.json"
+        path.write_text(json.dumps({"title":"private title","text":"not for export"}), encoding="utf-8")
+        self.app.brief = self.app._brief()
+        self.assertEqual(json.loads(self.send("/api/status")[1])["brief"]["title"], "private title")
+        report = self.send("/api/report")[1]
+        for value in [b"brief", b"private title", b"not for export"]:
+            self.assertNotIn(value, report)
+        self.assertEqual(self.app.status()["jobs"], [])
+        self.assertEqual(self.send("/brief.json")[0],404)
+        path.write_text("malformed", encoding="utf-8")
+        self.assertIsNone(self.app._brief())
+
     def test_queue_and_files(self):
         key = self.post("project",name="Приватный проект")["id"]
         self.post("pause",paused=True)

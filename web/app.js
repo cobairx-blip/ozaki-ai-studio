@@ -23,6 +23,7 @@
   let state = null, connected = false, busy = false, stopped = false, current = 'active', pending = null;
   let pollTimer,toastTimer,sequence=0,reading=false,dirtyPort=false,selection='',projectsKey='',rowsKey='',latest=null;
   let names = new Map();
+  const retries = new Map();
   const projectName = id => names.get(String(id)) || 'Проект '+String(id || 'без названия');
   const tones = ['good','bad','quiet','ready','caution'];
   function tone(node,key) { node.classList.remove(...tones); node.classList.add(key) }
@@ -51,9 +52,10 @@
   function gpuInfo(){
     const c=state.compute||{},up=c.online===true,hasGpu=up&&c.gpu===true;
     const online=hasGpu?'GPU доступен':'Без GPU';
-    const offline=c.state==='offline'?'Нет связи':c.state==='error'?'Ошибка проверки':'Не проверен';
-    service('svcGpu',up?'Подключён':offline,up?'good':c.state==='error'?'caution':'quiet');
-    put('gpuFlag',up?online:offline);tone($('gpuFlag'),hasGpu?'good':up||c.state==='error'?'caution':'quiet');
+    const failed=['error','invalid_response','invalid_port'].includes(c.state);
+    const offline=c.state==='offline'?'Нет связи':failed?'Ошибка проверки':'Не проверен';
+    service('svcGpu',up?'Подключён':offline,up?'good':failed?'caution':'quiet');
+    put('gpuFlag',up?online:offline);tone($('gpuFlag'),hasGpu?'good':up||failed?'caution':'quiet');
     put('gpuDetail',c.detail || (up?'Узел ComfyUI отвечает на запросы.':'Запустите ComfyUI на этом компьютере и проверьте порт.'));
     show('metrics',up);
     put('device',c.device||'—');put('vram',hasGpu ? mb(c.vram_mb) : '—');
@@ -81,7 +83,7 @@
     const lock=busy||!connected||stopped;
     const db=state?.db===true,worker=state?.worker===true,local=state?.local_only===true;
     const queued=state?.paused===true;
-    $('backup').disabled=lock||!db;
+    $('snapshot').disabled=$('backup').disabled=lock||!db;
     $('newProject').disabled=$('createProject').disabled=lock||!db;
     $('project').disabled=lock||!db||!names.size;
     $('test').disabled=lock||!selection||!worker||!db||!local;
@@ -96,7 +98,7 @@
     $('showLatest').disabled=lock;
     put('pauseText',queued?'Возобновить':'Пауза очереди');
     $('pauseIcon').setAttribute('href',queued?'#i-play':'#i-pause');
-    put('testLabel',queued?'Поставить тест в очередь':'Запустить тест');
+    put('testLabel',retries.has(selection)?'Повторить запрос':queued?'Поставить тест в очередь':'Запустить тест');
     const hint=!connected?'':!local?'Сервер не подтвердил локальный режим. Запуск теста заблокирован.':
       !db?'Каталог недоступен.':!worker?'Исполнитель сейчас недоступен.':
       !selection?'Сначала создайте проект.':queued?'Тест начнётся после возобновления очереди.':'';
@@ -105,7 +107,7 @@
   function buildJob(j){
     const card=node('article','job'),info=node('div','job-info');
     const title=node('h3','',projectName(j.project));title.title=title.textContent;
-    const [label,color]=labels[j.status]||['Неизвестно','quiet'];
+    const [label,color]=j.status==='done'&&!asset(j)?['Нет файла','caution']:labels[j.status]||['Неизвестно','quiet'];
     const badge=node('span','chip '+color);badge.append(node('i','dot'),node('span','',label));
     info.append(title,node('p','',j.detail||'Технический тест'),node('time','when',date(j.created)));
     card.append(info,badge);
@@ -119,7 +121,7 @@
   }
   function buildCopy(item){
     const row=node('div','copy'),info=node('div','copy-info'),name=node('h3','',item.name);
-    name.title=item.name;info.append(name,node('p','',date(item.created)));row.append(icon('archive'),info,node('span','mono',bytes(item.size)));return row;
+    name.title=item.name;info.append(name,node('p','',(item.bundle?'База и файлы':'Только база')+' · '+date(item.created)));row.append(icon('archive'),info,node('span','mono',bytes(item.size)));return row;
   }
   function empty(title,body,glyph){
     put('emptyTitle',title);put('emptyText',body);$('emptyIcon').querySelector('use').setAttribute('href','#i-'+glyph);
@@ -127,6 +129,7 @@
   function displayRows(){
     tabs.forEach(t=>t.setAttribute('aria-pressed',String(t.dataset.panel===current)));
     const reviewing=current==='review';
+    show('backupOptions',connected&&current==='backups');
     if(!reviewing&&$('userVideo').hasAttribute('src'))$('userVideo').pause();
     show('private',reviewing);show('rows',!reviewing);
     if(reviewing){show('latest',false);show('empty',false)}
@@ -145,7 +148,7 @@
       active:[active,buildJob,['Очередь пуста',state.paused?'Возобновите очередь для запуска новых задач.':!names.size?'Создайте проект и запустите технический тест.':'Запустите технический тест, чтобы проверить работу студии.','list']],
       history:[jobs.filter(j=>!live(j)),buildJob,['История пока пуста','Здесь появятся завершённые и отменённые задачи.','history']],
       events:[newest(state.events),buildEvent,['Событий пока нет','Журнал обновляется автоматически.','list']],
-      backups:[newest(state.backups),buildCopy,['Копий пока нет','Нажмите «Создать копию», чтобы сохранить резервную копию каталога.','archive']]
+      backups:[newest(state.backups),buildCopy,['Копий пока нет','Выберите копию базы или копию с тестовыми видео.','archive']]
     };
     const [data,make,placeholder]=maps[current],key=current+JSON.stringify(data);
     if(rowsKey!==key) {
@@ -164,6 +167,7 @@
   }
   function display(prefer){
     connected=true;show('offline',false);
+    show('brief',!!state.brief);put('briefTitle',state.brief?.title);put('briefText',state.brief?.text);
     tone($('connection'),'good');put('stateText','На связи');put('updated',clock.format(new Date()));
     put('summary',state.local_only===true?'Локальный режим · Состояние обновляется автоматически':'Локальный режим не подтверждён');
     service('svcDb',state.db?'Подключён':'Недоступен',state.db?'good':'bad');
@@ -175,6 +179,7 @@
     displayProjects(prefer);gpuInfo();displayRows();controls();
   }
   function lost(message){
+    show('brief',false);put('briefTitle','');put('briefText','');
     connected=false;
     tone($('connection'),stopped?'quiet':'bad');put('stateText',stopped?'Остановлена':'Нет связи');put('updated','');
     put('summary',stopped?'Сервер завершает работу. Окно можно закрыть.':'Ожидаем восстановления связи с сервером');
@@ -232,6 +237,7 @@
     let prefer='';
     try{
       const answer=await request(path,body);
+      if(path==='test')retries.delete(body.project);
       if(opts.dialog?.open)opts.dialog.close();
       if(path==='shutdown'){
         stopped=true;lost('');return
@@ -241,7 +247,8 @@
       if(opts.tab)current=opts.tab;
       notify(answer.message||'Готово')
     }catch(e){
-      const error=e instanceof ApiError?e.message:'Результат запроса неизвестен. Перед повтором проверьте журнал.';
+      if(path==='test' && e instanceof ApiError)retries.delete(body.project);
+      const error=e instanceof ApiError?e.message:path==='test'?'Ответ не получен. Повторите запрос с тем же номером кнопкой ниже.':'Результат запроса неизвестен. Перед повтором проверьте журнал.';
       if(opts.dialog?.open&&opts.error){put(opts.error,error);show(opts.error,true)}else notify(error,true)
     }finally{
       busy=false;if(opts.spin)$(opts.spin).classList.remove('spin');
@@ -278,6 +285,7 @@
   };
   $('refresh').onclick=()=>refresh();
   $('backup').onclick=()=>post('backup',{},{tab:'backups'});
+  $('snapshot').onclick=()=>post('snapshot',{},{tab:'backups'});
   $('pause').onclick=()=>post('pause',{paused:!state.paused},{tab:'active'});
   $('project').onchange=e=>{selection=e.target.value;controls()};
   $('newProject').onclick=()=>{show('projectError',false);$('projectName').value='';$('projectDialog').showModal();$('projectName').focus()};
@@ -291,7 +299,8 @@
     if(!globalThis.crypto?.randomUUID){notify('Для идентификатора теста требуется современный браузер и локальный адрес.',true);return}
     const id=list(state.projects).find(item=>String(item.id)===selection)?.id;
     if(id===undefined)return;
-    post('test',{project:id,request_id:crypto.randomUUID()},{tab:'active'})
+    if(!retries.has(id))retries.set(id,crypto.randomUUID());
+    post('test',{project:id,request_id:retries.get(id)},{tab:'active'})
   };
   $('port').oninput=()=>{dirtyPort=true};
   $('probeForm').onsubmit=e=>{

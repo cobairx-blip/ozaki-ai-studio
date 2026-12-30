@@ -21,6 +21,7 @@ from pathlib import Path
 from internal import media
 from internal.catalog import restore
 from internal.service import Service, VERSION, default_root, identifier
+from internal.snapshot import restore_studio
 
 WEB = Path(__file__).resolve().parent / "web"
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; "
@@ -39,6 +40,7 @@ class LocalServer(ThreadingHTTPServer):
         self.gate = threading.Lock()
         super().__init__(("127.0.0.1", port), Handler)
         self.host = "127.0.0.1:" + str(self.server_port)
+        self.cookie_name = f"ozaki_{self.server_port}"
         self.origin = "http://" + self.host
         self.url = self.origin + "/start/" + self.claim
 
@@ -77,7 +79,7 @@ class Handler(BaseHTTPRequestHandler):
         jar = cookies.SimpleCookie()
         try:
             jar.load(self.headers.get("Cookie", ""))
-            valid = hmac.compare_digest(jar["ozaki"].value, s.cookie)
+            valid = hmac.compare_digest(jar[s.cookie_name].value, s.cookie)
             if write:
                 valid = valid and self.headers.get("Origin") == s.origin and hmac.compare_digest(
                     self.headers.get("X-Ozaki",""), s.csrf)
@@ -92,7 +94,7 @@ class Handler(BaseHTTPRequestHandler):
                 if s.claim and self.path == "/start/" + s.claim:
                     s.claim = None
                     return self.send(code=303, Location="/",
-                                     Set_Cookie="ozaki="+s.cookie+"; HttpOnly; SameSite=Strict; Path=/")
+                                     Set_Cookie=s.cookie_name+"="+s.cookie+"; HttpOnly; SameSite=Strict; Path=/")
         if not self.authorized():
             return self.send(b"Open Studio using the address in its console.", code=403)
         if self.path == "/":
@@ -106,7 +108,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/report":
             state = s.app.status()
             # Deliberately exclude paths, titles, individual identifiers and all media.
-            result = {k:v for k,v in state.items() if k not in ("jobs","events","backups","projects")}
+            result = {k:state[k] for k in ("version","platform","db","worker","ffmpeg","paused",
+                                          "local_only","cost","free_mb","port","compute")}
             result["jobs"] = [{k:j[k] for k in ("created","mime","status")} for j in state["jobs"]]
             return self.json(result,Content_Disposition='attachment; filename="ozaki-check.json"')
         if self.path.startswith("/api/file/"):
@@ -128,19 +131,27 @@ class Handler(BaseHTTPRequestHandler):
         self.send(code=404)
 
     def do_POST(self):
-        if not self.authorized(True):
-            return self.send(code=403)
-        if self.headers.get_content_type() != "application/json" or self.headers.get("Transfer-Encoding"):
-            return self.send(code=415)
         app = self.server.app
         result = {}
         try:
+            if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length", [])) != 1:
+                return self.send(code=415)
             n = int(self.headers.get("Content-Length","0"))
+            # Windows may reset a socket closed with unread request data. Bound the
+            # drain and never parse a rejected request or expand the 4 KiB JSON limit.
+            payload = self.rfile.read(n) if 0 < n <= 65536 else b""
+            if not self.authorized(True):
+                return self.send(code=403)
+            if self.headers.get_content_type() != "application/json":
+                return self.send(code=415)
             if not 2 <= n <= 4096:
                 return self.send(code=413)
-            body = json.loads(self.rfile.read(n))
+            if len(payload) != n:
+                return self.send(code=400)
+            body = json.loads(payload)
             spec = {"project":{"name"},"test":{"project","request_id"},
-                    "pause":{"paused"},"cancel":{"id"},"backup":set(),"probe":{"port"},"shutdown":set()}
+                    "pause":{"paused"},"cancel":{"id"},"backup":set(),"snapshot":set(),
+                    "probe":{"port"},"shutdown":set()}
             action = self.path.removeprefix("/api/")
             if action not in spec or self.path != "/api/"+action:
                 return self.send(code=404)
@@ -161,6 +172,9 @@ class Handler(BaseHTTPRequestHandler):
             elif action == "backup":
                 app.backup()
                 msg = "Копия каталога проверена."
+            elif action == "snapshot":
+                app.snapshot()
+                msg = "База и все тестовые файлы сохранены и проверены."
             elif action == "probe":
                 msg = app.probe(body["port"])["detail"]
             else:
@@ -237,8 +251,9 @@ def main():
         print(json.dumps(result,indent=2))
         return 0 if result["decoded"] else 1
     if args.restore:
-        restore(args.restore,args.data / "studio.sqlite3")
-        print("Catalog restored. Thumbnails and test media are not part of a database backup.")
+        restore_studio(args.restore, args.data)
+        print("Restored into a new directory. Queue paused. " +
+              ("Test media verified." if args.restore.is_dir() else "Database only, without media."))
         return 0
     if not 0<=args.port<=65535:
         parser.error("Invalid port")

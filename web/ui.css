@@ -1,6 +1,10 @@
 :root{color-scheme:dark;--bg:#131516;--panel:#1c1f20;--tile:#25292a;--line:#323738;--ink:#f1f3ef;--muted:#a0a9a9;--weak:#899292;--accent:#d2f77b;--mint:#73dfb8;--warn:#edc275;--error:#ff9589;--mono:ui-monospace,Consolas,'Liberation Mono',monospace}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+#brief{padding:0 0 14px;margin-bottom:15px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#brief summary{color:var(--accent);font-size:15px;font-weight:600;cursor:pointer}
+#brief small{display:block;color:var(--warn);font-weight:450;font-size:13px;margin:3px 0 0 15px}
+#brief p{font-size:14px;line-height:1.5;margin:10px 0 0 15px}
 body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.45 'Segoe UI',system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
 button,input,select,a.btn{color:inherit;font:inherit}
 button,a.btn,input,select{border-radius:8px;border:1px solid #414647;background:var(--tile);min-height:40px;padding:9px 14px;font-size:14px}

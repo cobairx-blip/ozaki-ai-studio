@@ -43,7 +43,7 @@ def _require_new(path: Path) -> None:
         raise FileExistsError(f"Нужно свободное имя для новой базы: {path.name}")
 
 
-def _copy(source: sqlite3.Connection, new_path) -> None:
+def _copy(source: sqlite3.Connection, new_path, *, prepare=None) -> None:
     if source.in_transaction:
         raise RuntimeError("Завершите транзакцию перед резервным копированием.")
     path = Path(new_path).absolute()
@@ -68,6 +68,8 @@ def _copy(source: sqlite3.Connection, new_path) -> None:
             finally:
                 source.rollback()
             _configure(dest)
+            if prepare is not None:
+                prepare(dest)
             _check(dest)
             if dest.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] != 0:
                 raise sqlite3.OperationalError("Не удалось завершить запись копии.")
@@ -79,7 +81,7 @@ def _copy(source: sqlite3.Connection, new_path) -> None:
             os.link(staged, path)  # POSIX rename would overwrite an existing file.
 
 
-def restore(backup_path, new_path) -> None:
+def restore(backup_path, new_path, *, prepare=None) -> None:
     """Verify the source and restore a fresh standalone database. Never replace files."""
     path = Path(backup_path).absolute()
     with path.open("rb") as stream:
@@ -92,7 +94,7 @@ def restore(backup_path, new_path) -> None:
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as source:
         source.execute("PRAGMA trusted_schema=OFF")
         source.execute("PRAGMA query_only=ON")
-        _copy(source, new_path)
+        _copy(source, new_path, prepare=prepare)
 
 
 class DB:
@@ -148,9 +150,9 @@ class DB:
             finally:
                 self._depth -= 1
 
-    def backup(self, new_path) -> None:
+    def backup(self, new_path, *, prepare=None) -> None:
         with self._lock:
-            _copy(self._conn, new_path)
+            _copy(self._conn, new_path, prepare=prepare)
 
     def close(self) -> None:
         with self._lock:

@@ -21,7 +21,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Unit and integration checks with synthetic inputs
+        shell: bash
         run: |
+          set -euo pipefail
           python -m unittest discover -v
           python studio.py --self-test
           python gpu/examples.py verify wan gpu/workflows/wan
@@ -37,6 +39,12 @@ jobs:
         run: |
           python -m pip install --only-binary=:all: -r requirements-build.txt || exit /b 1
           call Build.cmd || exit /b 1
+      - name: Exercise packaged app in Chrome using temporary data
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          python -m pip install --only-binary=:all: playwright==1.55.0 || exit /b 1
+          python checks/desktop.py --exe dist/OzakiStudio/OzakiStudio.exe || exit /b 1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: runner.os == 'Windows'
         with:
@@ -44,3 +52,37 @@ jobs:
           path: dist/OzakiStudio/
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    needs: verify
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'cobairx-blip/ozaki-ai-studio' &&
+      github.event.head_commit.message == 'Release v0.1.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Publish and verify the exact tested Windows package
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset=OzakiStudio-Windows-x64.zip
+          gh run download "$GITHUB_RUN_ID" -n OzakiStudio-Windows-x64 -D OzakiStudio
+          for path in Start.cmd Setup.cmd OzakiStudio.exe _internal/web/index.html docs/afterimage.md LICENSE-Python.txt gpu/workflows/{flux,wan}/LICENSE; do
+            test -s "OzakiStudio/$path"
+          done
+          zip -qr "$asset" OzakiStudio
+          unzip -tq "$asset"
+          sha256sum "$asset" > "$asset.sha256"
+          gh release create v0.1.0 --target "$GITHUB_SHA" --title 'Ozaki AI Studio 0.1.0 · Windows x64' \
+            --notes 'Распакуйте ZIP и откройте Start.cmd. В проекте «Техническая проверка» нажмите «Запустить тест». Для MP4 и звука можно подключить FFmpeg через Setup.cmd. Сборка без цифровой подписи. Python входит в комплект. Реальные модели и материалы фильма не включены.' \
+            "$asset" "$asset.sha256"
+          gh release download v0.1.0 --pattern "$asset" --dir verify
+          (cd verify && sha256sum -c "../$asset.sha256")
+          gh release view v0.1.0 --json url,assets --jq '{url,assets: [.assets[] | {name,size,digest}]}'

@@ -22,6 +22,10 @@ python -I -m PyInstaller --clean --noupx --onedir --console --name OzakiStudio -
 if not exist "dist\OzakiStudio\_internal\web\index.html" goto fail
 mkdir "dist\OzakiStudio\docs" || goto fail
 copy /y "docs\windows.md" "dist\OzakiStudio\docs\windows.md" >nul || goto fail
+copy /y "docs\afterimage.md" "dist\OzakiStudio\docs\afterimage.md" >nul || goto fail
+mkdir "dist\OzakiStudio\gpu" || goto fail
+copy /y "gpu\README.md" "dist\OzakiStudio\gpu\README.md" >nul || goto fail
+xcopy "gpu\workflows" "dist\OzakiStudio\gpu\workflows" /e /i /q /y >nul || goto fail
 copy /y "Start.cmd" "dist\OzakiStudio\Start.cmd" >nul || goto fail
 copy /y "Setup.cmd" "dist\OzakiStudio\Setup.cmd" >nul || goto fail
 if exist "LICENSE" copy /y "LICENSE" "dist\OzakiStudio\LICENSE" >nul || goto fail

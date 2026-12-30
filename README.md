@@ -2,16 +2,18 @@
 
 Локальный пульт для Windows и отдельный исполнитель ComfyUI на машине с GPU. Сначала можно проверить всю локальную часть на синтетическом видеосигнале. Доступ к облаку и файлам фильма для этого не нужен.
 
-**[Скачать исходники ZIP](https://github.com/cobairx-blip/ozaki-ai-studio/archive/refs/heads/main.zip)** · [Windows](docs/windows.md) · [GPU и модели](gpu/README.md) · [Приёмка AFTERIMAGE](docs/afterimage.md)
+**[Скачать Ozaki Studio для Windows x64](https://github.com/cobairx-blip/ozaki-ai-studio/releases/download/v0.1.0/OzakiStudio-Windows-x64.zip)** · [Релиз и SHA-256](https://github.com/cobairx-blip/ozaki-ai-studio/releases/tag/v0.1.0)
+
+[Исходники ZIP](https://github.com/cobairx-blip/ozaki-ai-studio/archive/refs/heads/main.zip) · [Windows](docs/windows.md) · [GPU и модели](gpu/README.md) · [Приёмка AFTERIMAGE](docs/afterimage.md)
 
 ## Запуск на Windows
 
-1. Распакуйте ZIP целиком. При первом запуске откройте **Setup.cmd**. Он проверит Python и предложит недостающие компоненты. Если уже есть Python 3.10+, можно сразу открыть **Start.cmd**.
+1. Скачайте сборку Windows x64 и распакуйте ZIP целиком. Откройте **Start.cmd**. Установка Python не требуется. Если нужны MP4 и звуковой тест, откройте **Setup.cmd** и подтвердите загрузку FFmpeg, если его нет на компьютере.
 2. В браузере выберите проект «Техническая проверка» и нажмите **Запустить тест**. Без FFmpeg появится тестовый GIF. С FFmpeg пульт собирает и декодирует трёхсекундный MP4 со звуком.
 3. Откройте результат. Проверьте паузу, отмену задания и резервную копию. Дальше можно создать отдельный проект и перейти к [проверке локального видео](docs/afterimage.md).
 4. Завершите программу кнопкой остановки. Закрытие вкладки само по себе не завершает локальный процесс.
 
-Пульт запускает сервер только на 127.0.0.1. Ссылка в консоли открывает одну сессию. Если вкладка потеряна, перезапустите студию. Не пересылайте ссылку. Для исходников Windows данные по умолчанию лежат в `%LOCALAPPDATA%\OzakiStudio\data`. В Linux — в `~/.local/share/ozaki-studio`.
+Пульт запускает сервер только на 127.0.0.1. Ссылка в консоли открывает одну сессию. Если вкладка потеряна, перезапустите студию. Не пересылайте ссылку. На Windows данные по умолчанию лежат в `%LOCALAPPDATA%\OzakiStudio\data`. В Linux — в `~/.local/share/ozaki-studio`.
 
 ## Границы первой версии
 
@@ -33,6 +35,8 @@ python studio.py --self-test
 python -m unittest discover -v
 python studio.py
 ```
+
+Для проверки интерфейса разработчик может отдельно установить Playwright для Python и запустить `python checks/desktop.py` с установленным Chrome. В сборку студии Playwright не входит.
 
 В Linux можно использовать `python3`. Для безоконного запуска задайте `--no-browser`. Для отдельной папки данных используйте `--data`. Восстановление выполняется в свободную папку, когда сервер остановлен.
 

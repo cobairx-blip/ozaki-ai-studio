@@ -45,7 +45,7 @@ class Service:
         self.port = 8188
         self.compute = dict(online=False, gpu=False, vram_mb=0, models=0, device="",
                             wan=False, flux=False, state="idle",
-                            detail="Подключение проверяется по запросу.")
+                            detail="ComfyUI на этом компьютере или через туннель SSH. Проверка по запросу.")
         with self.db.transaction() as d:
             d.exec("CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v INT)")
             d.exec("INSERT OR IGNORE INTO settings VALUES('paused',0)")

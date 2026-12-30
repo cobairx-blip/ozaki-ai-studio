@@ -162,9 +162,13 @@ details code{display:block;margin-top:8px;overflow-wrap:anywhere;color:var(--ink
 #outcome summary.bad,#checkList .bad{color:var(--error)}
 #checkList{padding:0;list-style:none;font-size:13px;margin:2px 0 10px}
 #checkList li{padding-block:4px}
-#shots article{padding:9px 0;border-bottom:1px solid var(--line)}
-#shots h3{font-size:14px}
-#shots article p{margin:3px 0}
+#pilot article{padding:10px 0;border-bottom:1px solid var(--line)}
+#pilot article h3{font-size:14px}
+#pilot article p{margin:4px 0}
+#treatment{border-block:1px solid var(--line)}
+#pilot #treatmentTitle{color:var(--accent)}
+#beats article p:last-child{color:var(--mint)}
+#beats{max-height:48vh;overflow:auto;padding-right:10px;scrollbar-width:thin}
 #shots button{font:12px var(--mono);color:var(--mint)}
 #cutButtons button{font-size:13px;min-height:35px;padding:7px 10px}
 #cutButtons [aria-pressed=true]{border-color:var(--mint);color:var(--mint)}

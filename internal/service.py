@@ -16,7 +16,7 @@ from internal import compute, media
 from internal.catalog import DB, digest
 from internal.snapshot import SCHEMA, snapshot, validate_catalog
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 EDIT_ID = "afterimage-s02-v18-r1"
 
 

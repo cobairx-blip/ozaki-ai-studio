@@ -98,6 +98,22 @@ class AppTest(unittest.TestCase):
             self.assertEqual(sequence, order if choice == "A" else [k for k in order if k != "S30"])
             self.assertEqual(sum(spans[k][1] - spans[k][0] for k in sequence), length)
 
+    def test_story_plan_has_its_own_clock(self):
+        plan = json.loads(self.send("/api/pilot")[1])
+        draft = plan["treatment"]
+        self.assertEqual(draft["status"], "proposal")
+        self.assertEqual(set(plan["cuts"]), {"A", "B"})
+        self.assertEqual(len(draft["beats"]), 9)
+        end = 0
+        for index, beat in enumerate(draft["beats"], 1):
+            self.assertEqual(beat["id"], f"C{index:02}")
+            self.assertEqual(end, beat["in"])
+            self.assertTrue(beat["action"] and beat["sound"])
+            self.assertGreater(beat["out"], end)
+            end = beat["out"]
+        self.assertEqual(end, draft["frames"])
+        self.assertEqual(end, draft["fps"] * 26)
+
     def test_edit_revision_rollback_and_privacy(self):
         plan = "afterimage-s02-v18-r1"
         edit = dict(plan=plan, revision=0, choice="B")

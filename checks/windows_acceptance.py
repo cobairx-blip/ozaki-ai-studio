@@ -85,6 +85,11 @@ def test_reference(root):
 def pilot_preview(page, reference, clip, button, expected):
     page.click("[data-panel=pilot]")
     expect(page.locator("#shots article")).to_have_count(6)
+    page.click("#treatmentTitle")
+    expect(page.locator("#beats article")).to_have_count(9)
+    expect(page.locator("#beats article").last).to_contain_text("Пустая доска")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.click("#treatmentTitle")
     if clip:
         page.set_input_files("#inputVideo", clip)
         expect(page.locator("#reference")).to_contain_text("отключено")

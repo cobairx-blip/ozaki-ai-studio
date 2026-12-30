@@ -85,6 +85,17 @@ const ozakiPilot = (() => {
   }
   function load(data){
     plan=data;say('logline',data.concept);
+    const draft=data.treatment,beats=el('beats');
+    say('treatmentTitle',draft.title+' · постановка · '+draft.frames/draft.fps+' с');
+    say('treatmentNote',draft.description);
+    beats.replaceChildren();
+    for(const beat of draft.beats){
+      const row=document.createElement('article'),title=document.createElement('h3');
+      const cue=document.createElement('p'),sound=document.createElement('p');
+      title.textContent=beat.id+' · '+beat.in/draft.fps+'–'+beat.out/draft.fps+' с · '+beat.title;
+      cue.textContent=beat.action;sound.textContent=beat.sound;
+      row.append(title,cue,sound);beats.append(row)
+    }
     const list=el('shots');list.replaceChildren();
     for(const shot of data.shots){
       const row=document.createElement('article'),title=document.createElement('h3');

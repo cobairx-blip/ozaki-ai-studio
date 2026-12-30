@@ -20,6 +20,7 @@ from pathlib import Path
 
 from internal import media
 from internal.catalog import restore
+from internal.rehearsal import run_rehearsal
 from internal.service import Service, VERSION, default_root, identifier
 from internal.snapshot import restore_studio
 
@@ -100,11 +101,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/":
             page = (WEB / "index.html").read_text(encoding="utf-8")
             return self.send(page.replace("OZ_SESSION_TOKEN",s.csrf).encode(), "text/html; charset=utf-8")
-        if self.path in ("/app.js","/ui.css"):
+        if self.path in ("/app.js","/pilot.js","/ui.css"):
             mime = "text/javascript" if self.path.endswith(".js") else "text/css"
             return self.send((WEB / self.path[1:]).read_bytes(),mime+"; charset=utf-8")
         if self.path == "/api/status":
             return self.json(s.app.status())
+        if self.path == "/api/pilot":
+            return self.send((WEB / "afterimage.json").read_bytes(), "application/json; charset=utf-8")
         if self.path == "/api/report":
             state = s.app.status()
             # Deliberately exclude paths, titles, individual identifiers and all media.
@@ -151,6 +154,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(payload)
             spec = {"project":{"name"},"test":{"project","request_id"},
                     "pause":{"paused"},"cancel":{"id"},"backup":set(),"snapshot":set(),
+                    "edit":{"plan","revision","choice"}, "rehearsal":set(),
                     "probe":{"port"},"shutdown":set()}
             action = self.path.removeprefix("/api/")
             if action not in spec or self.path != "/api/"+action:
@@ -177,6 +181,12 @@ class Handler(BaseHTTPRequestHandler):
                 msg = "База и все тестовые файлы сохранены и проверены."
             elif action == "probe":
                 msg = app.probe(body["port"])["detail"]
+            elif action == "edit":
+                app.switch_edit(**body)
+                msg = "Порядок планов сохранён. Исходное видео не изменено."
+            elif action == "rehearsal":
+                checks = result["rehearsal"] = run_rehearsal()
+                msg = "Имитация завершена." if checks["ok"] else "Есть ошибки в имитации."
             else:
                 msg = "Студия остановлена."
                 threading.Thread(target=self.server.shutdown, daemon=True).start()

@@ -7,6 +7,7 @@
 <meta name="session" content="OZ_SESSION_TOKEN">
 <title>OZAKI EOS / Студия</title>
 <link rel="stylesheet" href="/ui.css">
+<script src="/pilot.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -66,7 +67,7 @@
  <div class="dashboard">
   <section class="panel launch">
    <details id="brief" hidden>
-    <summary><span id="briefTitle"></span><small>До приёмки · производство на паузе</small></summary>
+    <summary><span id="briefTitle"></span><small>Локальная памятка</small></summary>
     <p id="briefText"></p>
    </details>
    <div class="between"><h2>Проекты <span class="num" id="projectCount">—</span></h2><button id="newProject" type="button" class="small" disabled><svg><use href="#i-plus"/></svg>Новый проект</button></div>
@@ -85,8 +86,21 @@
     <button data-panel="events" type="button" aria-pressed="false">Журнал</button>
     <button data-panel="backups" type="button" aria-pressed="false">Копии</button>
     <button data-panel="review" type="button" aria-pressed="false">Проверка видео</button>
+    <button data-panel="pilot" type="button" aria-pressed="false">Пилот</button>
    </div>
    <div class="private" id="private" hidden>
+    <div id="pilot" hidden>
+     <div class="between"><h2>AFTERIMAGE</h2><span class="chip" id="editState"></span></div>
+     <p id="logline"></p>
+     <details id="shotSheet"><summary>Монтажный лист · V18</summary><div id="shots"></div></details>
+     <p id="reference" role="status">Чтение монтажного листа…</p>
+     <div class="row wrap" id="cutButtons">
+      <button type="button" id="cutA" disabled>A · Через лагуну</button>
+      <button type="button" id="cutB" disabled>B · Сразу на волну</button>
+      <button type="button" class="small primary" id="saveEdit" disabled>Сохранить выбор</button>
+     </div>
+     <p id="cutStatus" role="status"></p>
+    </div>
     <div class="between">
      <h3>Проверка в браузере</h3>
      <button type="button" class="small" id="openVideo"><svg><use href="#i-folder"/></svg>Открыть видео</button>
@@ -144,6 +158,14 @@
     <div class="address"><span>127.0.0.1</span><span aria-hidden="true">:</span><input id="port" type="number" min="1" max="65535" step="1" required aria-label="Порт ComfyUI" placeholder="8188" disabled></div>
     <button type="submit" id="probe" disabled><svg><use href="#i-refresh"/></svg>Проверить</button>
    </form>
+   <div id="dryRun">
+    <h3>Имитация без GPU</h3>
+    <p>Проверка профилей, сбоев и очистки на временных данных. Без связи с провайдером.</p>
+    <button type="button" id="rehearse" class="full" disabled><svg><use href="#i-cpu"/></svg>Проверить диспетчер</button>
+    <details id="outcome" hidden><summary id="checkScore"></summary><ul id="checkList"></ul>
+     <button type="button" id="saveChecks" class="small">Скачать проверку</button>
+    </details>
+   </div>
   </section>
  </div>
 </main>

@@ -73,13 +73,44 @@ def dashboard(browser, exe, folder, width=1366):
                 proc.terminate()
 
 
-def acceptance(exe, report, channel):
+def test_reference(root):
+    path = root / "reference.mp4"
+    subprocess.run([ffmpeg(), "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                    "color=c=teal:s=1280x640:r=24:d=76", "-threads", "2",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-g", "24", str(path)],
+                   check=True, timeout=100)
+    return path
+
+
+def pilot_preview(page, reference, clip, button, expected):
+    page.click("[data-panel=pilot]")
+    expect(page.locator("#shots article")).to_have_count(6)
+    if clip:
+        page.set_input_files("#inputVideo", clip)
+        expect(page.locator("#reference")).to_contain_text("отключено")
+        expect(page.locator("#cutB")).to_be_disabled()
+    page.set_input_files("#inputVideo", reference)
+    expect(page.locator("#reference")).to_contain_text("SHA-256 совпадает", timeout=15000)
+    expect(page.locator("#saveEdit")).to_be_disabled()
+    page.click("#cut"+button)
+    expect(page.locator("#cutStatus")).to_contain_text("Просмотрен "+button, timeout=35000)
+    expect(page.locator("#editState")).to_contain_text("A / 0" if button=="B" else "B / 1")
+    page.click("#saveEdit")
+    expect(page.locator("#editState")).to_contain_text(expected)
+    page.click("#clearVideo")
+    expect(page.locator("#cutB")).to_be_disabled()
+
+
+def acceptance(exe, report, channel, reference=None):
     os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
     with tempfile.TemporaryDirectory(prefix="CPU Озaки ") as scratch, sync_playwright() as pw:
         root = Path(scratch)
         data = root / "Первый каталог"
         data.mkdir()
-        (data / "brief.json").write_text(json.dumps({"title":"Private brief","text":"private note"}))
+        reference = reference or test_reference(root)
+        pin = hashlib.sha256(reference.read_bytes()).hexdigest()
+        (data / "brief.json").write_text(json.dumps({"title":"Private brief","text":"private note",
+                                                     "source_sha256": pin}))
         browser = pw.chromium.launch(channel=channel, args=["--disable-gpu", "--mute-audio"])
         with dashboard(browser, exe, data) as p:
             expect(p.locator("#briefTitle")).to_have_text("Private brief")
@@ -123,6 +154,16 @@ def acceptance(exe, report, channel):
             tech = verify_signal(signal)
             assert p.locator("#hash").text_content() == tech["sha256"]
             p.click("#preview [data-close]")
+            p.click("#rehearse")
+            expect(p.locator("#checkScore.good")).to_be_visible()
+            p.click("#checkScore")
+            with p.expect_download() as checks:
+                p.click("#saveChecks")
+            rehearsal = json.loads(checks.value.path().read_bytes())
+            assert rehearsal["ok"] and rehearsal["simulation"] and rehearsal["cost_usd"] == 0
+            passed = [c["id"] for c in rehearsal["checks"] if c["ok"]]
+            assert {"lost_reply","reconcile","expiry","profile_wan","profile_flux"} <= set(passed)
+            pilot_preview(p, reference, signal, "B", "B / 1")
             with socket.socket() as unused:
                 unused.bind(("127.0.0.1", 0))
                 p.fill("#port", str(unused.getsockname()[1]))
@@ -137,10 +178,12 @@ def acceptance(exe, report, channel):
                 p.click("#report")
             info = json.loads(download.value.path().read_bytes())
             assert info["cost"] == 0 and info["local_only"] and info["worker"] and info["db"]
-            assert not any(s in str(info) for s in ("private note", "Дубль", "Private brief", str(root)))
+            assert not any(s in str(info) for s in ("private note", "Дубль", "Private brief", str(root), pin, "afterimage"))
             assert sorted(j["status"] for j in info["jobs"]) == ["cancelled","done"]
         with dashboard(browser, exe, data, 390) as p:
             expect(p.locator("#showLatest")).to_be_visible()
+            pilot_preview(p, reference, None, "A", "A / 2")
+            assert p.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             p.click("[data-panel=backups]")
             expect(p.locator(".copy-info")).to_have_count(2)
             p.click("[data-panel=history]")
@@ -153,16 +196,23 @@ def acceptance(exe, report, channel):
         with dashboard(browser, exe, restored) as p:
             expect(p.locator("#brief")).to_be_hidden()
             expect(p.locator("#pauseText")).to_have_text("Возобновить")
+            p.click("[data-panel=pilot]")
+            expect(p.locator("#editState")).to_contain_text("B / 1")
+            expect(p.locator("#reference")).to_contain_text("brief.json")
+            p.click("[data-panel=active]")
             p.click("#showLatest")
             expect(p.locator("#media video")).to_have_js_property("videoWidth", 640)
             assert p.locator("#hash").text_content() == tech["sha256"]
             p.click("#preview [data-close]")
         browser.close()
+        assert hashlib.sha256(reference.read_bytes()).hexdigest() == pin
         outcome = dict(ok=True, version=info["version"], channel=channel, browser=browser.version,
+                       simulated=passed,
                        signal=tech, cost=info["cost"], session_count=3, widths=[1366,390],
                        passed=["project", "pause", "cancel", "lost_response_replay_once",
                                "preview_play_to_end", "download_sha256", "offline_probe",
                                "two_backup_types", "report_privacy", "restart", "cli_restore",
+                               "rehearsal", "pilot_wrong_media", "pilot_ABA", "edit_restore",
                                "no_overwrite", "restored_preview", "shutdown", "no_external_web_requests"])
         report.write_text(json.dumps(outcome, indent=2), encoding="utf-8")
         print(json.dumps(outcome))
@@ -173,5 +223,6 @@ if __name__ == "__main__":
     parser.add_argument("exe", type=Path)
     parser.add_argument("report", type=Path)
     parser.add_argument("--channel", choices=["chrome","msedge"], default="chrome")
+    parser.add_argument("--reference", type=Path, help="Optional read-only local V18 instead of synthetic input")
     args = parser.parse_args()
-    acceptance(args.exe.resolve(), args.report, args.channel)
+    acceptance(args.exe.resolve(), args.report, args.channel, args.reference)

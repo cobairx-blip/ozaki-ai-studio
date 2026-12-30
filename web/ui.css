@@ -152,6 +152,25 @@ details code{display:block;margin-top:8px;overflow-wrap:anywhere;color:var(--ink
 .private>p{margin-top:10px}
 .private p{font-size:13px}
 .private .error{color:var(--error)}
+#pilot,#dryRun{padding-block:15px;border-top:1px solid var(--line)}
+#pilot{padding-top:0;border-top:0;border-bottom:1px solid var(--line);margin-bottom:15px}
+#dryRun{margin-top:20px;padding-bottom:0}
+#dryRun p,#pilot p{margin:8px 0 12px;line-height:1.5}
+#pilot summary,#outcome summary{cursor:pointer;font-size:14px;color:var(--mint);padding-block:8px}
+#pilot #reference{color:var(--warn)}
+#pilot #reference.good,#outcome summary.good{color:var(--mint)}
+#outcome summary.bad,#checkList .bad{color:var(--error)}
+#checkList{padding:0;list-style:none;font-size:13px;margin:2px 0 10px}
+#checkList li{padding-block:4px}
+#shots article{padding:9px 0;border-bottom:1px solid var(--line)}
+#shots h3{font-size:14px}
+#shots article p{margin:3px 0}
+#shots button{font:12px var(--mono);color:var(--mint)}
+#cutButtons button{font-size:13px;min-height:35px;padding:7px 10px}
+#cutButtons [aria-pressed=true]{border-color:var(--mint);color:var(--mint)}
+#pilot #cutStatus{margin-bottom:0}
+#editState{font:12px var(--mono)}
+#outcome{margin-top:8px}
 .private .between,.review-bar,.review-bar .row{flex-wrap:wrap}
 #userVideo{width:100%;display:block;margin:15px 0 10px;max-height:45vh;object-fit:contain;background:#080909;border-radius:9px}
 .video-meta{font:13px/1.5 var(--mono);color:var(--muted)}

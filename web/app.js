@@ -89,6 +89,8 @@
     $('test').disabled=lock||!selection||!worker||!db||!local;
     $('pause').disabled=lock||!db;
     $('port').disabled=$('probe').disabled=lock||!local;
+    $('rehearse').disabled=lock||!local;
+    ozakiPilot.lock(lock||!db);
     $('stop').disabled=$('confirmAction').disabled=lock;
     $('refresh').disabled=reading||busy||stopped;
     $('refresh').classList.toggle('spin',reading&&(!connected||!state));
@@ -128,7 +130,9 @@
   }
   function displayRows(){
     tabs.forEach(t=>t.setAttribute('aria-pressed',String(t.dataset.panel===current)));
-    const reviewing=current==='review';
+    const reviewing=current==='review'||current==='pilot';
+    show('pilot',current==='pilot');
+    if(current!=='pilot')ozakiPilot.stop();
     show('backupOptions',connected&&current==='backups');
     if(!reviewing&&$('userVideo').hasAttribute('src'))$('userVideo').pause();
     show('private',reviewing);show('rows',!reviewing);
@@ -168,6 +172,7 @@
   function display(prefer){
     connected=true;show('offline',false);
     show('brief',!!state.brief);put('briefTitle',state.brief?.title);put('briefText',state.brief?.text);
+    ozakiPilot.sync(state.edit,state.brief?.source_sha256);
     tone($('connection'),'good');put('stateText','На связи');put('updated',clock.format(new Date()));
     put('summary',state.local_only===true?'Локальный режим · Состояние обновляется автоматически':'Локальный режим не подтверждён');
     service('svcDb',state.db?'Подключён':'Недоступен',state.db?'good':'bad');
@@ -244,8 +249,9 @@
       }
       if(path==='project')prefer=body.name;
       if(path==='probe')dirtyPort=false;
+      if(path==='rehearsal')showChecks(answer.rehearsal);
       if(opts.tab)current=opts.tab;
-      notify(answer.message||'Готово')
+      notify(answer.message||'Готово',answer.rehearsal?.ok===false)
     }catch(e){
       if(path==='test' && e instanceof ApiError)retries.delete(body.project);
       const error=e instanceof ApiError?e.message:path==='test'?'Ответ не получен. Повторите запрос с тем же номером кнопкой ниже.':'Результат запроса неизвестен. Перед повтором проверьте журнал.';
@@ -286,6 +292,22 @@
   $('refresh').onclick=()=>refresh();
   $('backup').onclick=()=>post('backup',{},{tab:'backups'});
   $('snapshot').onclick=()=>post('snapshot',{},{tab:'backups'});
+  $('rehearse').onclick=()=>{show('outcome',false);post('rehearsal',{})};
+  function showChecks(report){
+    const ok=report.checks.filter(c=>c.ok).length;
+    put('checkScore','Пройдено '+ok+' из '+report.checks.length+' · $0');
+    tone($('checkScore'),report.ok?'good':'bad');
+    $('checkList').replaceChildren(...report.checks.map(c=>node('li',c.ok?'':'bad',(c.ok?'✓ ':'× ')+c.label)));
+    $('saveChecks').onclick=()=>{
+      const a=node('a'),url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+      a.download='Ozaki_rehearsal.json';a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)
+    };
+    show('outcome',true);$('outcome').open=!report.ok
+  }
+  $('saveEdit').onclick=()=>{
+    const edit=ozakiPilot.selection();
+    if(edit)post('edit',edit)
+  };
   $('pause').onclick=()=>post('pause',{paused:!state.paused},{tab:'active'});
   $('project').onchange=e=>{selection=e.target.value;controls()};
   $('newProject').onclick=()=>{show('projectError',false);$('projectName').value='';$('projectDialog').showModal();$('projectName').focus()};
@@ -311,7 +333,13 @@
   $('showLatest').onclick=()=>preview(latest);
   $('preview').onclose=()=>{const media=$('media').firstElementChild;if(media){media.onerror=null;media.pause?.();media.removeAttribute('src');media.remove()}};
   document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
-  tabs.forEach(btn=>btn.onclick=()=>{current=btn.dataset.panel;displayRows();controls()});
+  tabs.forEach(btn=>btn.onclick=async()=>{
+    current=btn.dataset.panel;displayRows();controls();
+    if(current==='pilot'&&!ozakiPilot.loaded()){
+      try{ozakiPilot.load(await request('pilot'))}
+      catch{put('reference','Монтажный лист недоступен. Откройте раздел повторно.')}
+    }
+  });
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
   refresh()
 })();
@@ -334,6 +362,7 @@
     return !(dirty||el('note').value.trim())||confirm('Несохранённые заметки будут потеряны. Продолжить?')
   }
   function clear(){
+    ozakiPilot.source(null);
     video.pause();video.removeAttribute('src');video.load();
     if(objectUrl)URL.revokeObjectURL(objectUrl);
     objectUrl='';notes=[];metadata=null;dirty=false;pick.value='';el('note').value='';
@@ -342,6 +371,7 @@
   }
   function seek(t){
     if(!metadata)return;
+    ozakiPilot.stop();
     video.pause();
     video.currentTime=Math.min(Math.max(0,t),video.duration);
     text('position',time(video.currentTime))
@@ -366,6 +396,7 @@
       text('videoError','Выберите видео MP4, MOV или WebM.');el('videoError').hidden=false;return
     }
     objectUrl=URL.createObjectURL(file);
+    ozakiPilot.source(file);
     el('reviewContent').hidden=false;text('videoMeta','Чтение параметров…');text('position',time(0));video.src=objectUrl
   };
   function error(){

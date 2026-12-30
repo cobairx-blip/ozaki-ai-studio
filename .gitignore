@@ -34,6 +34,10 @@ brief.json
 *.aac
 *.m4a
 *.srt
+*.vtt
+*.nut
+Video_review*.json
+Ozaki_rehearsal*.json
 *.ass
 *.jpg
 *.jpeg

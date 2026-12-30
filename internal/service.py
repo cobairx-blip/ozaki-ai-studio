@@ -16,7 +16,8 @@ from internal import compute, media
 from internal.catalog import DB, digest
 from internal.snapshot import SCHEMA, snapshot, validate_catalog
 
-VERSION = "0.1.1+cpu"
+VERSION = "0.2.0"
+EDIT_ID = "afterimage-s02-v18-r1"
 
 
 def now():
@@ -72,13 +73,38 @@ class Service:
                 if isinstance(data, dict) and all(isinstance(data.get(k), str) and
                         0 < len(data[k]) <= n and data[k].isprintable()
                         for k, n in [("title", 80), ("text", 400)]):
-                    return {"title": data["title"], "text": data["text"]}
+                    brief = {"title": data["title"], "text": data["text"]}
+                    pin = data.get("source_sha256")
+                    if isinstance(pin, str) and re.fullmatch("[a-fA-F0-9]{64}", pin):
+                        brief["source_sha256"] = pin.lower()
+                    return brief
         except (OSError, ValueError, RecursionError):
             pass
         return None
 
     def event(self, msg):
         self.db.exec("INSERT INTO events VALUES(?,?)", now(), msg)
+
+    def edit(self):
+        # There are exactly two fixed cuts. Every committed switch increments
+        # this counter, so an old tab cannot overwrite even an A -> B -> A edit.
+        rows = self.db.query("SELECT v FROM settings WHERE k=?", EDIT_ID)
+        revision = rows[0]["v"] if rows else 0
+        if type(revision) is not int or not 0 <= revision <= 2**53 - 1:
+            return None
+        return dict(plan=EDIT_ID, revision=revision, choice="B" if revision % 2 else "A")
+
+    def switch_edit(self, plan, revision, choice):
+        if not (self.brief or {}).get("source_sha256"):
+            raise ValueError("Сначала укажите контрольную сумму версии в локальной памятке.")
+        with self.db.transaction() as db:
+            current = self.edit()
+            if (not current or plan != EDIT_ID or type(revision) is not int
+                    or revision != current["revision"] or revision >= 2**53 - 1
+                    or choice not in ("A", "B") or choice == current["choice"]):
+                raise ValueError("Версия изменилась. Обновите пульт и просмотрите вариант заново.")
+            db.exec("INSERT OR REPLACE INTO settings VALUES(?,?)", EDIT_ID, revision+1)
+            self.event("AFTERIMAGE · сохранён монтажный вариант " + choice)
 
     def paused(self):
         return bool(self.db.query("SELECT v FROM settings WHERE k='paused'")[0]["v"])
@@ -107,7 +133,7 @@ class Service:
                                       created=datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat()))
             except OSError:
                 continue
-        return dict(version=VERSION, platform=platform.system(), db=True, brief=self.brief,
+        return dict(version=VERSION, platform=platform.system(), db=True, brief=self.brief, edit=self.edit(),
                     worker=self.worker.is_alive(), ffmpeg=bool(self.binary), paused=self.paused(),
                     local_only=True, cost=0, free_mb=shutil.disk_usage(self.root).free//1048576,
                     port=self.port, compute=self.compute, jobs=jobs, backups=snapshots,

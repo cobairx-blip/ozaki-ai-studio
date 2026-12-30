@@ -80,6 +80,64 @@ class AppTest(unittest.TestCase):
         path.write_text("malformed", encoding="utf-8")
         self.assertIsNone(self.app._brief())
 
+    def test_pilot_cut_boundaries(self):
+        self.assertEqual(self.send("/api/pilot", Cookie="")[0], 403)
+        status, raw = self.send("/api/pilot")
+        self.assertEqual(status, 200)
+        pilot = json.loads(raw)
+        self.assertEqual(pilot, json.loads((Path(__file__).parent / "web/afterimage.json").read_bytes()))
+        self.assertEqual(pilot["id"], "afterimage-s02-v18-r1")
+        self.assertEqual((pilot["source"]["frames"], pilot["source"]["fps"]), (1824, 24))
+        spans = {s["id"]: (s["in"], s["out"]) for s in pilot["shots"]}
+        order = ["S10", "S20", "S30", "S40", "S50", "S60"]
+        bounds = [326, 365, 420, 457, 518, 543, 565]
+        self.assertEqual(len(pilot["shots"]), len(order))
+        self.assertEqual(spans, dict(zip(order, zip(bounds, bounds[1:]))))
+        for choice, length in (("A", 239), ("B", 202)):
+            sequence = pilot["cuts"][choice]["shots"]
+            self.assertEqual(sequence, order if choice == "A" else [k for k in order if k != "S30"])
+            self.assertEqual(sum(spans[k][1] - spans[k][0] for k in sequence), length)
+
+    def test_edit_revision_rollback_and_privacy(self):
+        plan = "afterimage-s02-v18-r1"
+        edit = dict(plan=plan, revision=0, choice="B")
+        def current():
+            return json.loads(self.send("/api/status")[1])["edit"]
+        self.assertEqual(current(), dict(plan=plan, revision=0, choice="A"))
+        self.assertEqual(self.send("/api/edit", edit)[0], 400)
+        pin = "AB" * 32
+        (self.root / "brief.json").write_text(json.dumps(
+            dict(title="test title", text="test note", source_sha256=pin)), encoding="utf-8")
+        self.app.brief = self.app._brief()
+        self.assertEqual(self.app.brief["source_sha256"], pin.lower())
+        self.assertEqual(self.send("/api/edit", edit, **{"X-Ozaki": ""})[0], 403)
+        for invalid in (dict(plan="other"), dict(revision=False), dict(revision=-1),
+                        dict(choice="A"), dict(choice="C"), dict(source_sha256=pin)):
+            self.assertEqual(self.send("/api/edit", {**edit, **invalid})[0], 400)
+        self.assertTrue(self.post("edit", **edit)["ok"])
+        self.assertEqual(current(), dict(plan=plan, revision=1, choice="B"))
+        self.assertTrue(self.post("edit", plan=plan, revision=1, choice="A")["ok"])
+        self.assertEqual(self.send("/api/edit", edit)[0], 400)  # Stale tab after A → B → A.
+        self.assertEqual(current(), dict(plan=plan, revision=2, choice="A"))
+        report = self.send("/api/report")[1].decode().lower()
+        for value in (pin.lower(), "source_sha256", "test title", "test note", "afterimage", '"edit"'):
+            self.assertNotIn(value, report)
+        self.assertEqual(self.app.status()["jobs"], [])
+
+    def test_rehearsal_api_isolated(self):
+        self.assertEqual(self.send("/api/rehearsal", {}, Origin="null")[0], 403)
+        self.assertEqual(self.send("/api/rehearsal", {"cost": 1})[0], 400)
+        before = self.app.status()
+        result = self.post("rehearsal")["rehearsal"]
+        self.assertTrue(result["simulation"] and result["ok"])
+        self.assertEqual(result["cost_usd"], 0)
+        self.assertTrue(all(c["ok"] and c["label"] for c in result["checks"]))
+        self.assertTrue({"zero_budget", "reconcile", "integrity", "expiry", "profile_wan", "profile_flux"}
+                        <= {c["id"] for c in result["checks"]})
+        after = self.app.status()
+        for key in ("jobs", "projects", "edit", "cost", "compute"):
+            self.assertEqual(before[key], after[key])
+
     def test_queue_and_files(self):
         key = self.post("project",name="Приватный проект")["id"]
         self.post("pause",paused=True)
